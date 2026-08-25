@@ -2,10 +2,10 @@ import mongoose from 'mongoose';
 import Product from '../models/Product.js';
 import Order from '../models/Order.js';
 
-// 1. Get Smart Alerts (Expiry & Low Stock) - 🚀 PRO FIX: LEAN QUERIES & DB STATE SYNC
+// 1. Get Smart Alerts (Expiry & Low Stock) -  PRO FIX: LEAN QUERIES & DB STATE SYNC
 export const getSmartAlerts = async (req, res) => {
     try {
-        // 🛡️ SECURITY: Explicit check just in case
+        // SECURITY: Explicit check just in case
         if (['cashier'].includes(req.user.role)) {
             return res.status(403).json({ success: false, error: 'Unauthorized to view financial insights' });
         }
@@ -14,7 +14,7 @@ export const getSmartAlerts = async (req, res) => {
         const twoWeeksFromNow = new Date();
         twoWeeksFromNow.setDate(today.getDate() + 14);
 
-        // 🚀 THE FIX: Added 'expiryDiscountApplied' and 'discount' to the .select() query
+        //  THE FIX: Added 'expiryDiscountApplied' and 'discount' to the .select() query
         const expiringProducts = await Product.find({
             shopId: req.user.shopId,
             status: 'active',
@@ -38,7 +38,7 @@ export const getSmartAlerts = async (req, res) => {
             let finalDiscountPercentage = idealDiscountPercentage;
             let recommendedPrice = p.price;
 
-            // 💡 ZERO-LOSS ALGORITHM
+            // ZERO-LOSS ALGORITHM
             if (idealDiscountPercentage > 0 && p.price > 0) {
                 const tentativePrice = Math.round(p.price - (p.price * (idealDiscountPercentage / 100)));
 
@@ -80,7 +80,7 @@ export const getSmartAlerts = async (req, res) => {
                 suggestedAction, 
                 discountSuggestion: finalDiscountPercentage,
                 recommendedPrice: recommendedPrice,
-                // 🚀 THE FIX: Sync with Database actual state instead of hardcoding false!
+                //  THE FIX: Sync with Database actual state instead of hardcoding false!
                 expiryDiscountApplied: p.expiryDiscountApplied || false,
                 discount: p.discount || null
             };
@@ -143,7 +143,7 @@ export const getDashboardSummary = async (req, res) => {
     }
 };
 
-// 3. Get Stock Forecast - 🚀 PRO FIX: EXACT OBJECT ID CASTING & ISOLATION
+// 3. Get Stock Forecast -  PRO FIX: EXACT OBJECT ID CASTING & ISOLATION
 export const getStockForecast = async (req, res) => {
     try {
         const shopId = req.user.shopId;
@@ -168,7 +168,7 @@ export const getStockForecast = async (req, res) => {
             _id: { $in: soldProductIds }, 
             shopId: shopId, 
             status: 'active' 
-        }).select('_id name stock').lean(); // 🚀 PRO FIX: Lean query
+        }).select('_id name stock').lean(); //  PRO FIX: Lean query
 
         const salesMap = {};
         salesData.forEach(s => {
@@ -210,7 +210,7 @@ export const getSalesChartData = async (req, res) => {
     try {
         const period = parseInt(req.query.period) || 7;
         
-        // 🚀 PRO FIX 1: Strict Asia/Colombo (UTC+5:30) Timezone Boundaries
+        //  PRO FIX 1: Strict Asia/Colombo (UTC+5:30) Timezone Boundaries
         const offsetMS = 5.5 * 60 * 60 * 1000;
         const nowUTC = new Date();
         const nowSLST = new Date(nowUTC.getTime() + offsetMS);
@@ -225,7 +225,7 @@ export const getSalesChartData = async (req, res) => {
         const startDate = new Date(startSLST.getTime() - offsetMS);
         const endDate = new Date(nowSLST.getTime() + (24 * 60 * 60 * 1000) - 1 - offsetMS);
 
-        // 🚀 PRO FIX 2: Tenant Isolated + Timezone-Aware Aggregation
+        //  PRO FIX 2: Tenant Isolated + Timezone-Aware Aggregation
         const aggregationResult = await Order.aggregate([
             {
                 $match: {
@@ -250,7 +250,7 @@ export const getSalesChartData = async (req, res) => {
             { $sort: { '_id.year': 1, '_id.month': 1, '_id.day': 1 } }
         ]);
 
-        // 🚀 PRO FIX 3: Zero-Gap Filling using SLST Calendar
+        //  PRO FIX 3: Zero-Gap Filling using SLST Calendar
         const filledData = [];
         for (let i = 0; i < period; i++) {
             const currentDateSLST = new Date(startSLST.getTime() + (i * 24 * 60 * 60 * 1000));

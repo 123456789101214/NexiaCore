@@ -5,7 +5,7 @@ import User from '../models/User.js';
 // @access  Private (Owner/Admin)
 export const getStaff = async (req, res) => {
     try {
-        // 🔒 Tenant Isolation: Fetch only users from the same shop.
+        //  Tenant Isolation: Fetch only users from the same shop.
         // Also exclude the current logged-in user from the list.
         const staff = await User.find({ 
             shopId: req.user.shopId,
@@ -27,14 +27,14 @@ export const updateStaff = async (req, res) => {
         const { role, status } = req.body;
         const staffId = req.params.id;
 
-        // 🔒 Tenant Isolation: Ensure target user belongs to the same shop
+        //  Tenant Isolation: Ensure target user belongs to the same shop
         const targetUser = await User.findOne({ _id: staffId, shopId: req.user.shopId });
 
         if (!targetUser) {
             return res.status(404).json({ success: false, error: 'Staff member not found.' });
         }
 
-        // 🛡️ Security: Hierarchy Protection
+        //  Security: Hierarchy Protection
         if (targetUser.role === 'owner') {
             return res.status(403).json({ success: false, error: 'Action Blocked: Cannot modify the Owner account.' });
         }
@@ -65,14 +65,14 @@ export const deleteStaff = async (req, res) => {
     try {
         const staffId = req.params.id;
 
-        // 🔒 Tenant Isolation Check
+        //  Tenant Isolation Check
         const targetUser = await User.findOne({ _id: staffId, shopId: req.user.shopId });
 
         if (!targetUser) {
             return res.status(404).json({ success: false, error: 'Staff member not found.' });
         }
 
-        // 🛡️ Security: Hierarchy Protection
+        //  Security: Hierarchy Protection
         if (targetUser.role === 'owner') {
             return res.status(403).json({ success: false, error: 'Action Blocked: Cannot delete the Owner account.' });
         }

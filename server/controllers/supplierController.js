@@ -3,17 +3,17 @@ import Supplier from '../models/Supplier.js';
 // @desc    Add a new supplier
 export const addSupplier = async (req, res) => {
 try {
-const shopId = req.user.shopId; // 💡 PRO FIX: req.user.id නෙවෙයි, shopId එක ගන්න ඕනේ
+const shopId = req.user.shopId; //  PRO FIX: Not req.user.id, should get the shopId
 const { name, contactPerson, phone, email, address, category } = req.body;
 
-    // 💡 PRO FIX: Duplicate Phone Check (Tenant specific)
+    //  PRO FIX: Duplicate Phone Check (Tenant specific)
     const existingSupplier = await Supplier.findOne({ shopId, phone });
     if (existingSupplier) {
         return res.status(400).json({ success: false, error: 'A supplier with this phone number already exists.' });
     }
 
-    // 💡 PRO FIX: Explicit Field Assignment (Mass Assignment Protection)
-    // කවුරුහරි Postman එකෙන් balance: -50000 කියලා එව්වත් ඒක සේව් වෙන්නේ නෑ.
+    //  PRO FIX: Explicit Field Assignment (Mass Assignment Protection)
+    // Even if someone sends balance: -50000 from Postman, it won't be saved.
     const supplier = await Supplier.create({
         shopId,
         name,
@@ -34,7 +34,7 @@ const { name, contactPerson, phone, email, address, category } = req.body;
 export const getSuppliers = async (req, res) => {
 try {
 const suppliers = await Supplier.find({
-shopId: req.user.shopId, // 💡 PRO FIX: correct ID
+shopId: req.user.shopId, //  PRO FIX: correct ID
 status: 'active'
 }).sort({ name: 1 });
 
@@ -50,12 +50,12 @@ try {
 const { id } = req.params;
 const shopId = req.user.shopId;
 
-    // 💡 PRO FIX: Mass Assignment Protection
-    // updateData එකෙන් 'balance' සහ 'shopId' කියන fields අයින් කරනවා. 
-    // ණය වෙනස් කරන්න පුළුවන් GRN module එකට විතරයි!
+    //  PRO FIX: Mass Assignment Protection
+    // We're removing the 'balance' and 'shopId' fields from updateData.
+    // Only the GRN module can modify the debt!
     const { balance, shopId: injectedShopId, ...updateData } = req.body;
 
-    // 💡 PRO FIX: Tenant Isolation (shopId අනිවාර්යයි)
+    //  PRO FIX: Tenant Isolation (shopId is mandatory)
     const supplier = await Supplier.findOneAndUpdate(
         { _id: id, shopId: shopId },
         updateData,
@@ -72,7 +72,7 @@ const shopId = req.user.shopId;
 }
 };
 
-// 💡 PRO FIX: අනිවාර්යයෙන්ම තියෙන්න ඕන "Delete (Archive)" එක ඇඩ් කළා
+//  PRO FIX: Had to add a must-have "Delete (Archive)" feature
 // @desc    Archive a supplier
 export const deleteSupplier = async (req, res) => {
 try {

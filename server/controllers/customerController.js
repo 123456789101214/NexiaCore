@@ -134,7 +134,7 @@ export const recordPayment = async (req, res) => {
         const customer = await Customer.findOne({ _id: customerId, shopId }).session(session);
         if (!customer) throw new Error("Customer not found");
 
-        // 🛡️ FINANCIAL SAFETY: Cannot over-pay their debt
+        //  FINANCIAL SAFETY: Cannot over-pay their debt
         if (paymentAmount > customer.creditBalance) {
             throw new Error(
                 `Payment of Rs.${paymentAmount} exceeds outstanding balance of Rs.${customer.creditBalance}`

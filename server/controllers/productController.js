@@ -8,7 +8,7 @@ import { Readable } from 'stream';
 import Category from '../models/Category.js';
 import { fileTypeFromBuffer } from 'file-type';
 import crypto from 'crypto';
-
+import { withUniqueSlug, generateUniqueSlugForBulk } from '../utils/productSlug.js';
 // FIX 3: Configure cloudinary — must be called before any cloudinary operations
 // Uses same env vars as receiptUpload.js and existing cloudinary config
 cloudinary.config({
@@ -18,72 +18,211 @@ cloudinary.config({
 });
 
 const DEFAULT_IMAGE = 'https://via.placeholder.com/150'; // FIX 2: plain URL, no markdown
+const VALID_UNITS = ['pcs', 'kg', 'g', 'ltr', 'ml', 'packet', 'bottle', 'bundle'];
 
-// ─── ADD PRODUCT ──────────────────────────────────────────────────────────────
+// ─────────────────────────────────────────────────────────────
+// ADD PRODUCT
+// ─────────────────────────────────────────────────────────────
+
 export const addProduct = async (req, res) => {
     try {
-        const { name, barcode, category, buyingPrice, price, stock, unit, minStockLevel, expiryDate, imageUrl } = req.body;
-        const shopId = req.user.shopId;
+        const {
+            name,
+            barcode,
+            category,
+            buyingPrice,
+            price,
+            stock,
+            unit,
+            minStockLevel,
+            expiryDate,
+            imageUrl
+        } = req.body;
 
-        // 👑 ARCHITECT FIX 1: Strict Image URL Parsing & Null Guard
-        // Prevent "{}" or "[object Object]" from ever reaching the database
-        const DEFAULT_IMAGE = 'https://placehold.co/150?text=No+Image';
-        let finalImageUrl = DEFAULT_IMAGE;
+        const shopId = req.user?.shopId;
 
-        if (req.file && req.file.path) {
-            finalImageUrl = req.file.path; // Priority 1: New Uploaded File via Cloudinary
-        } else if (imageUrl && typeof imageUrl === 'string' && imageUrl.trim() !== '') {
-            finalImageUrl = imageUrl; // Priority 2: Valid String URL (From AI or Frontend)
+        if (!shopId) {
+            return res.status(401).json({ success: false, error: 'Shop identity not found.' });
         }
 
-        // 💡 ARCHIVED PRODUCT FIX: Barcode check
+        if (!name || String(name).trim().length < 2) {
+            return res.status(400).json({ success: false, error: 'Valid product name is required.' });
+        }
+
+        const numericPrice = Number(price);
+        if (!Number.isFinite(numericPrice) || numericPrice < 0) {
+            return res.status(400).json({ success: false, error: 'Valid selling price is required.' });
+        }
+
+        const numericBuyingPrice = Number(buyingPrice);
+        const safeBuyingPrice = Number.isFinite(numericBuyingPrice) && numericBuyingPrice >= 0 ? numericBuyingPrice : 0;
+
+        const numericStock = Number(stock);
+        const safeStock = Number.isFinite(numericStock) && numericStock >= 0 ? Math.floor(numericStock) : 0;
+
+        const numericMinStock = Number(minStockLevel);
+        const safeMinStock = Number.isFinite(numericMinStock) && numericMinStock >= 0 ? Math.floor(numericMinStock) : 10;
+
+        const safeUnit = VALID_UNITS.includes(unit) ? unit : 'pcs';
+
+        let finalImageUrl = DEFAULT_IMAGE;
+
+        if (req.file?.path) {
+            finalImageUrl = req.file.path;
+        } else if (imageUrl && typeof imageUrl === 'string' && imageUrl.trim() !== '') {
+            finalImageUrl = imageUrl.trim();
+        }
+
+        let safeExpiryDate = null;
+        if (expiryDate) {
+            const parsed = new Date(expiryDate);
+            if (!isNaN(parsed.getTime())) safeExpiryDate = parsed;
+        }
+
+        const cleanName = String(name).trim();
+        const finalCategoryName = category ? String(category).trim() : 'General';
+
+        // 🌟 අලුත් ලොජික් එක: Category එක නැත්නම් Auto-Create කිරීම 🌟
+        try {
+            await Category.findOneAndUpdate(
+                { shopId, name: finalCategoryName },
+                { $setOnInsert: { shopId, name: finalCategoryName, status: 'active' } },
+                { upsert: true } // මේකෙන් තමයි Find or Create කරන්නේ
+            );
+        } catch (catErr) {
+            console.error('Category Auto-Save Error:', catErr);
+            // මේක ෆේල් වුණත් Product එක සේව් වෙන එක නවත්තන්නේ නෑ
+        }
+        // =====================================================
+        // BARCODE EXISTING PRODUCT CHECK
+        // =====================================================
+
         if (barcode) {
-            const existing = await Product.findOne({ shopId, barcode });
+            const cleanBarcode = String(barcode).trim();
+            const existing = await Product.findOne({ shopId, barcode: cleanBarcode });
+
             if (existing) {
+
+                // -------------------------------------------------
+                // ARCHIVED -> RESTORE
+                // -------------------------------------------------
+
                 if (existing.status === 'archived') {
-                    // Archive කරපු එකක් නම්, Update කරලා Active කරනවා ♻️
-                    existing.name = name;
-                    existing.category = category || 'General';
-                    existing.buyingPrice = buyingPrice;
-                    existing.price = price;
-                    existing.stock = stock;
-                    existing.unit = unit || 'pcs';
-                    existing.minStockLevel = minStockLevel;
-                    existing.expiryDate = expiryDate || null;
+                    existing.name = cleanName;
+                    existing.category = category ? String(category).trim() : 'General';
+                    existing.buyingPrice = safeBuyingPrice;
+                    existing.price = numericPrice;
+                    existing.stock = safeStock;
+                    existing.unit = safeUnit;
+                    existing.minStockLevel = safeMinStock;
+                    existing.expiryDate = safeExpiryDate;
                     existing.image = finalImageUrl;
-                    existing.status = 'active'; // 👈 ආපහු Active කරනවා
+                    existing.status = 'active';
+                    existing.updatedBy = req.user._id;
+
+                    //  Existing slug thiyenawanam eka preserve karanawa.
+                    // Missing slug nam witharai generate karanne.
+
+                    if (!existing.slug) {
+                        const restored = await withUniqueSlug({
+                            baseName: existing.name,
+                            maxRetries: 5,
+                            attemptFn: async (candidateSlug) => {
+                                existing.slug = candidateSlug;
+                                return existing.save();
+                            }
+                        });
+
+                        return res.status(200).json({
+                            success: true,
+                            data: restored,
+                            message: 'Archived product restored successfully!'
+                        });
+                    }
 
                     await existing.save();
-                    return res.status(200).json({ success: true, data: existing, message: 'Archived product restored successfully!' });
-                } else {
-                    return res.status(400).json({ success: false, error: 'A product with this barcode already exists in your shop.' });
+
+                    return res.status(200).json({
+                        success: true,
+                        data: existing,
+                        message: 'Archived product restored successfully!'
+                    });
                 }
+
+                // -------------------------------------------------
+                // ACTIVE PRODUCT ALREADY EXISTS
+                // -------------------------------------------------
+
+                return res.status(400).json({
+                    success: false,
+                    error: 'A product with this barcode already exists in your shop.'
+                });
             }
         }
 
-        // 4. Create New Product
-        const product = await Product.create({
-            shopId, 
-            name,
-            barcode: barcode || null,
-            category: category || 'General', 
-            buyingPrice, 
-            price, 
-            stock, 
-            unit: unit || 'pcs', 
-            minStockLevel, 
-            expiryDate: expiryDate || null,
-            image: finalImageUrl, // 👈 100% Clean String URL 
-            status: 'active',
-            createdBy: req.user._id
+        // =====================================================
+        // CREATE NEW PRODUCT
+        // =====================================================
+
+        const product = await withUniqueSlug({
+            baseName: cleanName,
+            maxRetries: 5,
+            attemptFn: (candidateSlug) => Product.create({
+                shopId,
+                name: cleanName,
+                slug: candidateSlug,
+                barcode: barcode ? String(barcode).trim() : null,
+                category: category ? String(category).trim() : 'General',
+                buyingPrice: safeBuyingPrice,
+                price: numericPrice,
+                stock: safeStock,
+                unit: safeUnit,
+                minStockLevel: safeMinStock,
+                expiryDate: safeExpiryDate,
+                image: finalImageUrl,
+                status: 'active',
+                createdBy: req.user._id
+            })
         });
 
-        res.status(201).json({ success: true, data: product });
+        return res.status(201).json({ success: true, data: product });
+
     } catch (error) {
-        console.error("Add Product Error:", error);
-        res.status(500).json({ success: false, error: 'Failed to add product.' });
+        console.error('Add Product Error:', error);
+
+        // -----------------------------------------------------
+        // OTHER DUPLICATE KEY
+        // -----------------------------------------------------
+
+        if (error.code === 11000) {
+            const field = Object.keys(error.keyPattern || {})
+                .filter(key => key !== 'shopId')
+                .join(', ') || 'unknown field';
+
+            return res.status(400).json({
+                success: false,
+                error: `Duplicate value conflict on "${field}".`
+            });
+        }
+
+        return res.status(500).json({ success: false, error: 'Failed to add product.' });
     }
 };
+// async function saveWithSlugRetry(doc, maxRetries = 5) {
+//     for (let attempt = 0; attempt <= maxRetries; attempt++) {
+//         try {
+//             await doc.save();
+//             return;
+//         } catch (err) {
+//             const conflictField = duplicateKeyField(err);
+//             if (conflictField === 'slug' && attempt < maxRetries) {
+//                 doc.slug = collisionSlug(doc.name, doc._id);
+//                 continue;
+//             }
+//             throw err;
+//         }
+//     }
+// }
 
 // ─── GET PRODUCTS ─────────────────────────────────────────────────────────────
 export const getProducts = async (req, res) => {
@@ -115,23 +254,23 @@ export const updateProduct = async (req, res) => {
     try {
         console.log("=== UPDATE PRODUCT DEBUG ===");
         console.log("req.file:", req.file); // මේක undefined ද බලන්න
-        console.log("req.body:", req.body); 
+        console.log("req.body:", req.body);
         console.log("============================");
         const { id } = req.params;
         const shopId = req.user.shopId;
-        
-        // 👑 ARCHITECT FIX 2: Data Sanitization
+
+        //  ARCHITECT FIX 2: Data Sanitization
         const updateData = { ...req.body, updatedBy: req.user._id };
         const providedImageUrl = req.body.imageUrl; // Frontend එකෙන් එවන පරණ URL එක
 
         // Mongoose Crash එක නවත්තන්න, raw body එකෙන් එන අවුල්සහගත image objects අයින් කරනවා
-        delete updateData.image; 
-        delete updateData.imageUrl; 
+        delete updateData.image;
+        delete updateData.imageUrl;
 
-        // 👑 ARCHITECT FIX 3: Strict Image Resolution
+        //  ARCHITECT FIX 3: Strict Image Resolution
         if (req.file && req.file.path) {
             // අලුතෙන් ෆොටෝ එකක් අප්ලෝඩ් කරලා නම් ඒක ගන්නවා
-            updateData.image = req.file.path; 
+            updateData.image = req.file.path;
         } else if (providedImageUrl && typeof providedImageUrl === 'string' && providedImageUrl.trim() !== '') {
             // අලුත් ෆොටෝ එකක් නැත්නම්, Frontend එකෙන් ආපු පරණ URL එකම (String එකක් නම් විතරක්) ගන්නවා
             updateData.image = providedImageUrl;
@@ -148,8 +287,8 @@ export const updateProduct = async (req, res) => {
         const product = await Product.findOneAndUpdate(
             { _id: id, shopId },
             { $set: updateData },
-            // 👑 FIX 3: Mongoose 9 Architect Standard - 'new: true' වෙනුවට මේක දාන්න
-            { returnDocument: 'after', runValidators: true } 
+            //  FIX 3: Mongoose 9 Architect Standard - 'new: true' වෙනුවට මේක දාන්න
+            { returnDocument: 'after', runValidators: true }
         );
 
         res.status(200).json({ success: true, data: product });
@@ -160,7 +299,7 @@ export const updateProduct = async (req, res) => {
 };
 
 // =========================================================================
-// 👑 ARCHITECT HELPER: Extract EXACT Public ID from ANY Cloudinary URL
+//  ARCHITECT HELPER: Extract EXACT Public ID from ANY Cloudinary URL
 // මේකෙන් Version Tags, Sub-folders ඔක්කොම මඟහැරලා හරිම ID එක ගන්නවා
 // =========================================================================
 const getCloudinaryPublicId = (url) => {
@@ -168,7 +307,7 @@ const getCloudinaryPublicId = (url) => {
     try {
         const parts = url.split('/upload/');
         if (parts.length < 2) return null;
-        
+
         let path = parts[1];
         // Remove version tag if exists (e.g., v1712345678/)
         if (path.match(/^v\d+\//)) {
@@ -192,7 +331,7 @@ export const deleteProduct = async (req, res) => {
             return res.status(404).json({ success: false, message: "Product not found or unauthorized" });
         }
 
-        // 👑 FIX 1: Safely delete from Cloudinary using new Helper
+        //  FIX 1: Safely delete from Cloudinary using new Helper
         const publicId = getCloudinaryPublicId(product.image);
         if (publicId) {
             try {
@@ -223,7 +362,7 @@ export const bulkArchiveProducts = async (req, res) => {
             return res.status(404).json({ success: false, message: "No active products to archive" });
         }
 
-        // 👑 FIX 2: Parallel image deletion (ගොඩක් බඩු තියෙද්දී වේගවත් කරන්න)
+        //  FIX 2: Parallel image deletion (ගොඩක් බඩු තියෙද්දී වේගවත් කරන්න)
         const deletePromises = products.map(async (product) => {
             const publicId = getCloudinaryPublicId(product.image);
             if (publicId) {
@@ -239,7 +378,7 @@ export const bulkArchiveProducts = async (req, res) => {
         const DEFAULT_IMAGE = 'https://placehold.co/150?text=No+Image';
         await Product.updateMany(
             { shopId, status: 'active' },
-            { $set: { status: 'archived', image: DEFAULT_IMAGE } } 
+            { $set: { status: 'archived', image: DEFAULT_IMAGE } }
         );
 
         res.status(200).json({ success: true, message: `All ${products.length} products archived!` });
@@ -248,10 +387,7 @@ export const bulkArchiveProducts = async (req, res) => {
     }
 };
 
-// ─── BULK UPLOAD ──────────────────────────────────────────────────────────────
-// FIG 1 NOTE: Run this in MongoDB once to remove the old global unique index:
-//   db.products.dropIndex("barcode_1")
-// The old barcode_1 index conflicts with the new compound {shopId+barcode} index.
+// ─── BULK UPLOAD (ZIP Images + Excel) ─────────────────────────────────────────
 export const bulkUploadProducts = async (req, res) => {
     try {
         if (!req.files || !req.files.excel) {
@@ -261,7 +397,6 @@ export const bulkUploadProducts = async (req, res) => {
         const shopId = req.user.shopId;
         const updatedBy = req.user._id;
 
-        // 👑 FIX 3: Local declaration for DEFAULT_IMAGE added
         const DEFAULT_IMAGE = 'https://placehold.co/150?text=No+Image';
 
         // 1. Parse Excel from Buffer
@@ -272,6 +407,10 @@ export const bulkUploadProducts = async (req, res) => {
         if (!products || products.length === 0) {
             return res.status(400).json({ success: false, message: "Excel file is empty" });
         }
+
+        //  NEW ARCHITECT LOGIC: Pre-fetch Slugs to avoid duplication
+        const existingProductsForSlugs = await Product.find({ shopId }).select('slug');
+        const existingSlugs = new Set(existingProductsForSlugs.map(p => p.slug).filter(Boolean));
 
         // ━━━ 🛡️ SMART PLAN LIMIT CHECK ━━━
         const currentCount = await Product.countDocuments({
@@ -284,7 +423,6 @@ export const bulkUploadProducts = async (req, res) => {
 
         if (limit !== Infinity) {
             const incomingBarcodes = products.map(rawProduct => {
-                // 👑 FIX 4: Regex space replacement for dynamic key extraction
                 const cleanP = Object.keys(rawProduct).reduce((acc, key) => {
                     acc[key.toLowerCase().trim().replace(/\s+/g, '')] = rawProduct[key];
                     return acc;
@@ -302,7 +440,6 @@ export const bulkUploadProducts = async (req, res) => {
 
             let newInsertsCount = 0;
             products.forEach(rawProduct => {
-                // 👑 FIX 4: Second usage patched
                 const cleanP = Object.keys(rawProduct).reduce((acc, key) => {
                     acc[key.toLowerCase().trim().replace(/\s+/g, '')] = rawProduct[key];
                     return acc;
@@ -389,8 +526,19 @@ export const bulkUploadProducts = async (req, res) => {
                 continue;
             }
 
+            //  SLUG UPGRADE: Safely Generate Unique Slug
+            const rawName = cleanP['name'];
+            const baseSlug = generateSafeSlug(rawName, `product-${Date.now()}-${i}`);
+            let finalSlug = baseSlug;
+            let suffix = 1;
+            while (existingSlugs.has(finalSlug)) {
+                finalSlug = `${baseSlug}-${suffix}`;
+                suffix++;
+            }
+            existingSlugs.add(finalSlug);
+
             // ━━━ 🖼️ SMART IMAGE MATCHING ENGINE ━━━
-            let imageUrl = cleanP['image'] || DEFAULT_IMAGE; 
+            let imageUrl = cleanP['image'] || DEFAULT_IMAGE;
             let matchedBuffer = null;
             let matchedFileName = null;
 
@@ -467,6 +615,9 @@ export const bulkUploadProducts = async (req, res) => {
                             status: 'active',
                             unit: cleanP['unit'] || 'pcs',
                             updatedBy
+                        },
+                        $setOnInsert: {
+                            slug: finalSlug // 👈 ASSIGN SLUG ONLY ON INSERT
                         }
                     },
                     upsert: true
@@ -493,7 +644,6 @@ export const bulkUploadProducts = async (req, res) => {
         res.status(500).json({ success: false, error: 'Upload failed. Check server logs.' });
     }
 };
-
 // Cloudinary Stream Helper (මෙතනින් තමයි ZIP එකේ තියෙන ෆොටෝ කෙලින්ම Cloud එකට යන්නේ)
 const uploadBufferToCloudinary = (buffer, filename) => {
     return new Promise((resolve, reject) => {
@@ -825,7 +975,7 @@ export const applyDiscount = async (req, res) => {
             product.expiryDiscountApplied = true;
             product.updatedBy = req.user._id;
             await product.save({ session });
-            
+
             await session.commitTransaction();
             session.endSession();
             return res.status(200).json({ success: true, data: product });
@@ -839,8 +989,8 @@ export const applyDiscount = async (req, res) => {
         const clearanceProduct = new Product({
             shopId: product.shopId,
             name: `[CLEARANCE] ${product.name}`,
-            sku: product.sku ? `CLR-${product.sku}` : `CLR-${product._id.toString().substring(0,8)}`,
-            barcode: product.barcode ? `CLR-${product.barcode}` : `CLR-${product._id.toString().substring(0,8)}`,
+            sku: product.sku ? `CLR-${product.sku}` : `CLR-${product._id.toString().substring(0, 8)}`,
+            barcode: product.barcode ? `CLR-${product.barcode}` : `CLR-${product._id.toString().substring(0, 8)}`,
             category: product.category,
             buyingPrice: product.buyingPrice,
             price: product.price,
@@ -869,31 +1019,31 @@ export const applyDiscount = async (req, res) => {
         product.expiryDiscountApplied = false; // Reset state
         product.discount = { isActive: false, percentage: 0, discountedPrice: 0 };
         product.updatedBy = req.user._id;
-        
+
         await product.save({ session });
 
         // Commit both changes together
         await session.commitTransaction();
         session.endSession();
 
-        res.status(200).json({ 
-            success: true, 
+        res.status(200).json({
+            success: true,
             message: 'Clearance batch created successfully!',
-            data: clearanceProduct 
+            data: clearanceProduct
         });
 
     } catch (error) {
         // Rollback all changes if anything fails
         await session.abortTransaction();
         session.endSession();
-        
+
         console.error("Apply Discount Error:", error);
 
         // Handle unique constraint error (e.g., CLR- barcode already exists)
         if (error.code === 11000) {
-            return res.status(400).json({ 
-                success: false, 
-                error: 'A clearance batch for this product already exists. Please sell or clear it first.' 
+            return res.status(400).json({
+                success: false,
+                error: 'A clearance batch for this product already exists. Please sell or clear it first.'
             });
         }
 
@@ -969,7 +1119,7 @@ export const lookupBarcode = async (req, res) => {
             }
 
             // =========================================================================
-            // 👑 NEXIACORE GLOBAL CATEGORY MAPPING ENGINE (SRI LANKAN MARKET)
+            //  NEXIACORE GLOBAL CATEGORY MAPPING ENGINE (SRI LANKAN MARKET)
             // =========================================================================
             const categoryMap = {
                 // 🛒 1. SUPERMARKET & GROCERY
@@ -1100,11 +1250,11 @@ const convertToDirectUrl = (url) => {
             dbUrl.searchParams.set('dl', '1');
             return dbUrl.toString();
         } catch (error) {
-            return null; 
+            return null;
         }
-    }   
+    }
 
-    // 👑 FIX 3: THE MISSING FALLBACK! 
+    //  FIX 3: THE MISSING FALLBACK! 
     // සාමාන්‍ය ලින්ක් එකක් (උදා: https://image.com/pic.jpg) ආවොත් ඒක ඒ විදිහටම Return කරන්න ඕනේ!
     if (trimmed.startsWith('http')) return trimmed;
 
@@ -1120,27 +1270,27 @@ const downloadAndUploadToCloudinary = (url, productName, shopId) => {
             // 🛡️ SECURITY FIX 1: Exact or valid subdomain SSRF check (Domain-boundary awareness)
             try {
                 const ALLOWED_HOSTS = [
-                    'drive.google.com', 'dropbox.com', 'dl.dropboxusercontent.com', 
+                    'drive.google.com', 'dropbox.com', 'dl.dropboxusercontent.com',
                     'res.cloudinary.com', 'images.unsplash.com', 'firebasestorage.googleapis.com'
                 ];
                 const parsed = new URL(directUrl);
-                
+
                 const isAllowedHost = (hostname, allowedHosts) =>
                     allowedHosts.some(h => hostname === h || hostname.endsWith(`.${h}`));
 
                 if (!isAllowedHost(parsed.hostname, ALLOWED_HOSTS)) {
                     console.warn(`[Security Alert] Blocked unauthorized URL fetch attempt for host: ${parsed.hostname}`);
-                    return resolve(null); 
+                    return resolve(null);
                 }
             } catch (err) {
-                return resolve(null); 
+                return resolve(null);
             }
 
             cloudinary.uploader.upload(directUrl, {
-                folder: `smart-pos-products/${shopId}`, 
+                folder: `smart-pos-products/${shopId}`,
                 public_id: `${Date.now()}_${productName.replace(/\s+/g, '_').slice(0, 30)}`,
                 resource_type: 'image',
-                timeout: 60000, 
+                timeout: 60000,
                 transformation: [
                     { width: 500, height: 500, crop: 'limit' },
                     { quality: 'auto', fetch_format: 'auto' }
@@ -1148,7 +1298,7 @@ const downloadAndUploadToCloudinary = (url, productName, shopId) => {
             }, (error, result) => {
                 if (error) {
                     console.warn(`[Cloudinary URL Upload] Failed for "${productName}":`, error.message);
-                    resolve(null); 
+                    resolve(null);
                 } else {
                     resolve(result.secure_url);
                 }
@@ -1166,21 +1316,21 @@ const downloadAndUploadToCloudinary = (url, productName, shopId) => {
 
 export const bulkUploadFromExcel = async (req, res) => {
     try {
-        // 🛡️ SECURITY FIX 2: Strict Auth Check for shopId
+        // 🛡️ Strict auth check for shopId
         if (!req.user || !req.user.shopId) {
-            return res.status(401).json({ success: false, error: "Unauthorized access: Shop identity verification failed." });
+            return res.status(401).json({ success: false, error: 'Unauthorized access: Shop identity verification failed.' });
         }
 
         // STEP 1: Validate file
         if (!req.file || !req.file.buffer) {
-            return res.status(400).json({ success: false, error: "Please upload an Excel file (.xlsx or .csv)" });
+            return res.status(400).json({ success: false, error: 'Please upload an Excel file (.xlsx or .csv)' });
         }
 
-        // 🛡️ SECURITY FIX 3: Magic Bytes validation to block disguised malware
+        // 🛡️ Magic-bytes validation to block disguised malware
         const type = await fileTypeFromBuffer(req.file.buffer);
         if (type && !['xlsx', 'xls', 'zip'].includes(type.ext)) {
             console.warn(`[Security Alert] Malicious file detected. Fake extension used by user: ${req.user._id}`);
-            return res.status(400).json({ success: false, error: "Invalid binary file detected. Security restriction applied." });
+            return res.status(400).json({ success: false, error: 'Invalid binary file detected. Security restriction applied.' });
         }
 
         // STEP 2: Parse Excel
@@ -1188,14 +1338,15 @@ export const bulkUploadFromExcel = async (req, res) => {
         try {
             const workbook = XLSX.read(req.file.buffer, { type: 'buffer' });
             const sheetName = workbook.SheetNames[0];
+            if (!sheetName) throw new Error('No sheets found in workbook.');
             rawRows = XLSX.utils.sheet_to_json(workbook.Sheets[sheetName], { defval: '' });
         } catch (error) {
-            console.error("Excel Parse Error:", error);
-            return res.status(400).json({ success: false, error: "Invalid Excel file format. Please use the exact template provided." });
+            console.error('Excel Parse Error:', error);
+            return res.status(400).json({ success: false, error: 'Invalid Excel file format. Please use the exact template provided.' });
         }
 
-        if (rawRows.length === 0) return res.status(400).json({ success: false, error: "Excel file is empty." });
-        if (rawRows.length > 1000) return res.status(400).json({ success: false, error: "Max 1000 products per upload." });
+        if (rawRows.length === 0) return res.status(400).json({ success: false, error: 'Excel file is empty.' });
+        if (rawRows.length > 1000) return res.status(400).json({ success: false, error: 'Max 1000 products per upload.' });
 
         // STEP 3: Normalize columns
         const rows = rawRows.map(row => {
@@ -1206,16 +1357,27 @@ export const bulkUploadFromExcel = async (req, res) => {
             return n;
         });
 
-        // 👑 NEW ARCHITECT LOGIC: Build Name/Barcode Map
-        const existingProducts = await Product.find({ shopId: req.user.shopId }).select('name barcode');
+        //  Preload existing products: needed for barcode auto-fill, slug preservation,
+        // and slug uniqueness across the whole shop (not just this batch).
+        const existingProducts = await Product.find({ shopId: req.user.shopId }).select('name barcode slug');
+
         const nameToBarcodeMap = new Map();
+        const barcodeToSlugMap = new Map(); // barcode -> existing slug ('' / null if not yet set)
+        const usedSlugs = new Set();
+
         existingProducts.forEach(p => {
             if (p.name && p.barcode) {
                 nameToBarcodeMap.set(p.name.toLowerCase().trim(), p.barcode);
             }
+            if (p.barcode) {
+                barcodeToSlugMap.set(p.barcode, p.slug || null);
+            }
+            if (p.slug) {
+                usedSlugs.add(p.slug);
+            }
         });
 
-        // STEP 4: Validate rows & Auto-generate Barcodes
+        // STEP 4: Validate rows, auto-generate barcodes, resolve slugs
         const validRows = [];
         const errorRows = [];
 
@@ -1234,9 +1396,9 @@ export const bulkUploadFromExcel = async (req, res) => {
                 continue;
             }
 
-            const buyingPrice = parseFloat(row.buyingprice || row['buyingprice'] || 0);
+            const buyingPrice = parseFloat(row.buyingprice || 0);
 
-            // Smart Excel Serial Date Converter
+            // Smart Excel serial-date converter
             let parsedDate = null;
             if (row.expirydate) {
                 const dateVal = row.expirydate;
@@ -1252,28 +1414,41 @@ export const bulkUploadFromExcel = async (req, res) => {
             let finalBarcode = row.barcode ? String(row.barcode).trim() : null;
 
             if (!finalBarcode) {
-                const cleanName = String(row.name).trim().toLowerCase();
-                if (nameToBarcodeMap.has(cleanName)) {
-                    finalBarcode = nameToBarcodeMap.get(cleanName);
+                const cleanNameForLookup = String(row.name).trim().toLowerCase();
+                if (nameToBarcodeMap.has(cleanNameForLookup)) {
+                    finalBarcode = nameToBarcodeMap.get(cleanNameForLookup);
                 } else {
                     const uniqueId = crypto.randomUUID().split('-')[0].toUpperCase();
                     finalBarcode = `840-${uniqueId}-${String(i).padStart(4, '0')}`;
                 }
             }
 
+            const cleanName = String(row.name).trim();
+
+            //  Slug resolution: preserve an existing slug, backfill a missing one,
+            // or generate fresh for a brand-new product — never overwrite blindly.
+            let resolvedSlug;
+            if (barcodeToSlugMap.has(finalBarcode)) {
+                const existingSlug = barcodeToSlugMap.get(finalBarcode);
+                resolvedSlug = existingSlug || generateUniqueSlugForBulk(cleanName, usedSlugs);
+            } else {
+                resolvedSlug = generateUniqueSlugForBulk(cleanName, usedSlugs);
+            }
+
             validRows.push({
                 rowNum,
-                name: String(row.name).trim(),
+                name: cleanName,
                 barcode: finalBarcode,
                 sku: row.sku ? String(row.sku).trim() : null,
                 category: row.category ? String(row.category).trim() : 'General',
                 buyingPrice: isNaN(buyingPrice) ? 0 : buyingPrice,
                 price,
-                stock: parseInt(row.stock) || 0,
-                unit: ['pcs', 'kg', 'g', 'ltr', 'ml', 'packet', 'bottle', 'bundle'].includes(row.unit) ? row.unit : 'pcs',
+                stock: Math.max(0, parseInt(row.stock) || 0),
+                unit: VALID_UNITS.includes(row.unit) ? row.unit : 'pcs',
                 minStockLevel: parseInt(row.minstocklevel || row.minstock || 10) || 10,
                 expiryDate: validExpiryDate,
-                imageUrl: row.imageurl || row.image || null
+                imageUrl: row.imageurl || row.image || null,
+                slug: resolvedSlug
             });
         }
 
@@ -1281,7 +1456,26 @@ export const bulkUploadFromExcel = async (req, res) => {
             return res.status(400).json({ success: false, error: 'No valid products found to process.', errorRows });
         }
 
-        // 👑 FIX 2: Subscription Plan Limit Check
+        const uniqueCategories = [...new Set(validRows.map(r => r.category))];
+        
+        if (uniqueCategories.length > 0) {
+            try {
+                const categoryOps = uniqueCategories.map(catName => ({
+                    updateOne: {
+                        filter: { shopId: req.user.shopId, name: catName },
+                        update: { $setOnInsert: { shopId: req.user.shopId, name: catName, status: 'active' } },
+                        upsert: true
+                    }
+                }));
+                // එක පාර DB එකට ගහනවා (Ordered: false නිසා එකක් අවුල් ගියත් අනිත් ඒවා සේව් වෙනවා)
+                await Category.bulkWrite(categoryOps, { ordered: false });
+                console.log(`[Bulk Upload] Successfully verified/upserted ${uniqueCategories.length} categories.`);
+            } catch (catErr) {
+                console.error('[Bulk Upload] Category BulkWrite Error:', catErr);
+            }
+        }
+
+        //  Subscription plan limit check
         const currentCount = await Product.countDocuments({
             shopId: req.user.shopId,
             status: { $ne: 'archived' }
@@ -1315,47 +1509,67 @@ export const bulkUploadFromExcel = async (req, res) => {
             }
         }
 
-        // STEP 5: Process images in parallel with Request Timeout Guard
-        const CONCURRENCY = 3;
+        // STEP 5: Process images in parallel with SMART CACHE & Timeout Guard
+        const CONCURRENCY = 5; // Speed එක ටිකක් වැඩි කරමු (3 ඉඳන් 5ට)
         const rowsWithImages = [...validRows];
         const MAX_PROCESSING_TIME = 50 * 1000;
         const startTime = Date.now();
         let timeLimitReached = false;
 
+        // 🌟 ARCHITECT FIX: Image Promise Cache
+        // එකම URL එක දෙපාරක් ආවොත්, ආයෙත් Upload කරන්නේ නැතුව කලින් එකේම Result එක ගන්නවා
+        const imageUploadCache = new Map();
+
         for (let i = 0; i < rowsWithImages.length; i += CONCURRENCY) {
             if (Date.now() - startTime > MAX_PROCESSING_TIME) {
-                console.warn("[Bulk Upload] Time limit reached. Skipping remaining images to prevent timeout.");
+                console.warn('[Bulk Upload] Time limit reached. Skipping remaining images to prevent timeout.');
                 timeLimitReached = true;
-                break; 
+                break;
             }
 
             const batch = rowsWithImages.slice(i, i + CONCURRENCY);
+            
             await Promise.all(
                 batch.map(async (row) => {
                     if (row.imageUrl) {
-                        row.processedImageUrl = await downloadAndUploadToCloudinary(
-                            row.imageUrl, 
-                            row.name, 
-                            req.user.shopId.toString()
-                        );
+                        try {
+                            // URL එක කලින් ඇවිත් තියෙනවද බලනවා (Cache Hit)
+                            if (imageUploadCache.has(row.imageUrl)) {
+                                // කලින් Upload වුණු එකේ Cloudinary ලින්ක් එක කෙලින්ම අරගන්නවා
+                                row.processedImageUrl = await imageUploadCache.get(row.imageUrl);
+                            } else {
+                                // අලුත් URL එකක් නම්, Upload වෙන්න දාලා ඒ Promise එක Cache එකේ සේව් කරනවා
+                                const uploadPromise = downloadAndUploadToCloudinary(
+                                    row.imageUrl,
+                                    row.name,
+                                    req.user.shopId.toString()
+                                );
+                                
+                                imageUploadCache.set(row.imageUrl, uploadPromise);
+                                row.processedImageUrl = await uploadPromise;
+                            }
+                        } catch (imgError) {
+                            console.error(`[Bulk Upload] Image upload failed for "${row.name}":`, imgError.message);
+                            row.processedImageUrl = null;
+                            // Error එකක් ආවොත් Cache එකෙන් අයින් කරනවා, එතකොට ඊළඟ වාරේ ආයෙත් Try කරන්න පුළුවන්
+                            imageUploadCache.delete(row.imageUrl);
+                        }
                     }
                 })
             );
         }
 
-        // STEP 6: Build MongoDB bulkWrite
-        const DEFAULT_IMAGE = 'https://placehold.co/150?text=No+Image';
+        // STEP 6: Build MongoDB bulkWrite operations
         const operations = rowsWithImages.map(row => {
             const updateDoc = {
                 $set: {
                     shopId: req.user.shopId,
                     name: row.name,
                     barcode: row.barcode,
-                    sku: row.sku,
                     category: row.category,
                     buyingPrice: row.buyingPrice,
                     price: row.price,
-                    stock: Math.max(0, parseInt(row.stock) || 0),
+                    stock: row.stock,
                     unit: row.unit,
                     minStockLevel: row.minStockLevel,
                     expiryDate: row.expiryDate,
@@ -1365,10 +1579,32 @@ export const bulkUploadFromExcel = async (req, res) => {
                 $setOnInsert: {}
             };
 
-            if (row.processedImageUrl) {
-                updateDoc.$set.image = row.processedImageUrl; 
+            if (row.sku) {
+                updateDoc.$set.sku = row.sku;
             } else {
-                updateDoc.$setOnInsert.image = DEFAULT_IMAGE; 
+                updateDoc.$unset = { sku: '' }; // truly omit the field
+            }
+
+            if (row.processedImageUrl) {
+                updateDoc.$set.image = row.processedImageUrl;
+            } else {
+                updateDoc.$setOnInsert.image = DEFAULT_IMAGE;
+            }
+
+            //  Slug placement: backfill via $set only when the matched product exists
+            // but has no slug yet; otherwise assign via $setOnInsert so a brand-new
+            // upsert gets one but an existing product's slug is never overwritten.
+            const existingSlugForBarcode = barcodeToSlugMap.get(row.barcode);
+            if (barcodeToSlugMap.has(row.barcode)) {
+                if (!existingSlugForBarcode) {
+                    updateDoc.$set.slug = row.slug;
+                }
+            } else {
+                updateDoc.$setOnInsert.slug = row.slug;
+            }
+
+            if (Object.keys(updateDoc.$setOnInsert).length === 0) {
+                delete updateDoc.$setOnInsert;
             }
 
             return {
@@ -1380,29 +1616,47 @@ export const bulkUploadFromExcel = async (req, res) => {
             };
         });
 
-        // STEP 7: Execute
-        const result = await Product.bulkWrite(operations, { ordered: false });
+        // STEP 7: Execute with automatic slug-conflict self-healing.
+        // See Product.bulkWriteWithSlugRetry for why this replaces a plain bulkWrite() call —
+        // it recovers partial success instead of discarding the whole batch on one bad row.
+        const { upsertedCount, modifiedCount, unresolvedErrors } =
+            await Product.bulkWriteWithSlugRetry(operations, rowsWithImages, usedSlugs, 3);
+
+        unresolvedErrors.forEach(err => {
+            const row = rowsWithImages[err.rowIndex];
+            errorRows.push({
+                row: row?.rowNum ?? '(unknown)',
+                name: row?.name ?? '(unknown)',
+                error: err.code === 11000
+                    ? 'Duplicate value conflict (barcode/SKU) — skipped.'
+                    : err.message
+            });
+        });
 
         return res.status(200).json({
             success: true,
-            message: `${validRows.length} products processed.`,
+            message: `${validRows.length - unresolvedErrors.length} products processed.`,
             results: {
                 total: rawRows.length,
                 processed: validRows.length,
-                inserted: result.upsertedCount,
-                updated: result.modifiedCount,
+                inserted: upsertedCount,
+                updated: modifiedCount,
                 imagesUploaded: rowsWithImages.filter(r => r.processedImageUrl).length,
                 imagesFailed: rowsWithImages.filter(r => r.imageUrl && !r.processedImageUrl).length,
-                timeLimitReached, // 👑 FIX 5: Exporting flag to frontend
+                timeLimitReached, //  Exporting flag to frontend
                 skipped: errorRows.length,
                 errorRows: errorRows.slice(0, 20)
             }
         });
 
     } catch (error) {
-        console.error("Bulk Upload Error:", error);
+        console.error('Bulk Upload Error:', error);
         if (error.code === 11000) {
-            return res.status(400).json({ success: false, error: "Duplicate barcode found in Excel." });
+            const field = Object.keys(error.keyPattern || {}).filter(k => k !== 'shopId').join(', ') || 'unknown field';
+            return res.status(400).json({
+                success: false,
+                error: `Duplicate value conflict on "${field}". Check your Excel for repeated entries in that column.`
+            });
         }
         res.status(500).json({ success: false, error: 'Server error during upload.' });
     }

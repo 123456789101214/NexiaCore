@@ -1,130 +1,164 @@
+import mongoose from 'mongoose';
 import Shop from '../models/Shop.js';
-import Product from '../models/Product.js'; // 🛡️ CRITICAL: Must import
-import User from '../models/User.js';    // 🛡️ CRITICAL: Must import
+import Product from '../models/Product.js'; // CRITICAL: Must import
+import User from '../models/User.js';       // CRITICAL: Must import
 
-// @desc    Register a new Shop + Owner (SaaS Entry Point)
+const MAX_REGISTRATION_ATTEMPTS = 3;
+
+// @desc  Register a new Shop + Owner (SaaS Entry Point)
 export const registerShop = async (req, res) => {
-    const session = await mongoose.startSession();
-    session.startTransaction();
+    const { shopName, ownerName, email, password, phone, planName } = req.body;
 
-    try {
-        const { shopName, ownerName, email, password, phone, planName } = req.body;
+    if (!shopName?.trim()) {
+        return res.status(400).json({ success: false, error: 'Shop name is required' });
+    }
 
-        // 1. Check if email already exists
-        const userExists = await User.findOne({ email });
-        if (userExists) throw new Error("Email already registered");
-        
-        const planConfig = SAAS_PLANS[selectedPlan.toUpperCase()] || SAAS_PLANS.FREE;
-        // 2. Create the Shop (Tenant) first
-        const shop = await Shop.create([{
-            name: shopName,
-            phone,
-            subscription: {
-                plan: planConfig.name,
-                status: 'active',
-                features: planConfig.features, // 🚀 Mapping the features array here
-                limits: {
-                    maxProducts: planConfig.maxProducts,
-                    maxUsers: planConfig.maxUsers
-                }
-            }
-        }], { session });
+    let lastError;
 
-        // 3. Create the Owner User linked to this Shop
-        const user = await User.create([{
-            name: ownerName,
-            email,
-            password, // This will be hashed via User model pre-save hook
-            role: 'owner', // 👑 First user is ALWAYS the Owner
-            shopId: shop[0]._id // 🔒 Locked to the new shop
-        }], { session });
+    for (let attempt = 1; attempt <= MAX_REGISTRATION_ATTEMPTS; attempt++) {
+        // Pick a slug candidate BEFORE opening the transaction — it's a
+        // plain read with no locks held, so redoing it on retry is cheap.
+        const slug = await Shop.generateUniqueSlug(shopName);
 
-        await session.commitTransaction();
-        session.endSession();
+        const session = await mongoose.startSession();
+        session.startTransaction();
 
-        res.status(201).json({
-            success: true,
-            message: "SaaS Onboarding Complete!",
-            shopId: shop[0]._id,
-            owner: { id: user[0]._id, name: user[0].name, email: user[0].email }
-        });
+        try {
+            // 1. Check if email already exists
+            const userExists = await User.findOne({ email }).session(session);
+            if (userExists) {
+                await session.abortTransaction();
+                session.endSession();
+                return res.status(400).json({ success: false, error: 'Email already registered' });
+            }
 
-    } catch (error) {
-        await session.abortTransaction();
-        session.endSession();
-        res.status(400).json({ success: false, error: error.message });
-    }
+            // 2. Create the Shop (Tenant) first.
+            // subscriptionPlan/planStatus fall back to the schema defaults
+            // ('free' / 'trial') unless a valid plan was requested; an
+            // invalid planName is rejected by the enum validator and
+            // surfaces as a normal validation error below.
+            const [shop] = await Shop.create([{
+                name: shopName,
+                phone,
+                slug,
+                ...(planName && { subscriptionPlan: String(planName).toLowerCase() })
+            }], { session });
+
+            // 3. Create the Owner User linked to this Shop
+            const [user] = await User.create([{
+                name: ownerName,
+                email,
+                password, // hashed via User model pre-save hook
+                role: 'owner', // First user is ALWAYS the Owner
+                shopId: shop._id
+            }], { session });
+
+            await session.commitTransaction();
+            session.endSession();
+
+            return res.status(201).json({
+                success: true,
+                message: 'SaaS Onboarding Complete!',
+                shopId: shop._id,
+                slug: shop.slug,
+                owner: { id: user._id, name: user.name, email: user.email }
+            });
+
+        } catch (error) {
+            await session.abortTransaction().catch(() => {});
+            session.endSession();
+            lastError = error;
+
+            // MongoDB aborts the *whole transaction* on a duplicate-key
+            // error, so we can't catch-and-retry inside the same session —
+            // a fresh transaction with a freshly picked slug is required.
+            // This branch only fires if two shops with the exact same name
+            // register in the same instant: rare, but now handled instead
+            // of surfacing a raw duplicate-key crash to the client.
+            const isSlugCollision = error?.code === 11000 && error?.keyPattern?.slug;
+            if (isSlugCollision && attempt < MAX_REGISTRATION_ATTEMPTS) {
+                continue;
+            }
+
+            const status = error?.name === 'ValidationError' ? 400 : 500;
+            return res.status(status).json({ success: false, error: error.message });
+        }
+    }
+
+    return res.status(500).json({ success: false, error: lastError?.message || 'Shop registration failed' });
 };
 
 // 💡 PRO FIX: Hardcode limits to match planMiddleware.js for consistency
 const PLAN_LIMITS = {
-    free: { maxProducts: 500, maxUsers: 2 },
-    pro: { maxProducts: 5000, maxUsers: 10 },
-    enterprise: { maxProducts: Infinity, maxUsers: Infinity }
+    free: { maxProducts: 500, maxUsers: 2 },
+    pro: { maxProducts: 5000, maxUsers: 10 },
+    enterprise: { maxProducts: Infinity, maxUsers: Infinity }
 };
 
 /**
- * @desc    Get current shop details & usage stats for the logged-in tenant
- * @route   GET /api/shops/me
- * @access  Private (Owner/Admin)
- */
+ * @desc  Get current shop details & usage stats for the logged-in tenant
+ * @route GET /api/shops/me
+ * @access Private (Owner/Admin)
+ */
 export const getMyShop = async (req, res) => {
-    try {
-        // Find shop and ensure it exists
-        const shop = await Shop.findById(req.user.shopId);
-        if (!shop) {
-            return res.status(404).json({ success: false, error: 'Shop not found' });
-        }
+    try {
+        // Find shop and ensure it exists
+        const shop = await Shop.findById(req.user.shopId);
+        if (!shop) {
+            return res.status(404).json({ success: false, error: 'Shop not found' });
+        }
 
-        // 📊 Calculate REAL-TIME Usage Stats
-        // Every query filters by req.user.shopId (Tenant Isolation)
-        const [productCount, userCount] = await Promise.all([
-            Product.countDocuments({ shopId: req.user.shopId, status: 'active' }),
-            User.countDocuments({ shopId: req.user.shopId })
-        ]);
+        // Calculate REAL-TIME Usage Stats
+        // Every query filters by req.user.shopId (Tenant Isolation)
+        const [productCount, userCount] = await Promise.all([
+            Product.countDocuments({ shopId: req.user.shopId, status: 'active' }),
+            User.countDocuments({ shopId: req.user.shopId })
+        ]);
 
-        // Determine limits based on the current plan (Item 1 & 2 logic)
-        const plan = shop.subscriptionPlan || 'free';
-        const limits = PLAN_LIMITS[plan];
+        // Determine limits based on the current plan
+        const plan = shop.subscriptionPlan || 'free';
+        const limits = PLAN_LIMITS[plan];
 
-        res.status(200).json({
-            success: true,
-            data: {
-                shop,
-                usage: {
-                    products: productCount,
-                    users: userCount,
-                    productLimit: limits.maxProducts,
-                    userLimit: limits.maxUsers
-                }
-            }
-        });
-    } catch (error) {
-        // 🚨 Log the actual error to the terminal for the developer
-        console.error("GET_MY_SHOP_ERROR:", error.message);
-        res.status(500).json({ success: false, error: 'Internal Server Error' });
-    }
+        res.status(200).json({
+            success: true,
+            data: {
+                shop,
+                usage: {
+                    products: productCount,
+                    users: userCount,
+                    productLimit: limits.maxProducts,
+                    userLimit: limits.maxUsers
+                }
+            }
+        });
+    } catch (error) {
+        // Log the actual error to the terminal for the developer
+        console.error('GET_MY_SHOP_ERROR:', error.message);
+        res.status(500).json({ success: false, error: 'Internal Server Error' });
+    }
 };
 
 /**
- * @desc    Update shop localization and identity details
- * @route   PUT /api/shops/me
- */
+ * @desc  Update shop localization and identity details
+ * @route PUT /api/shops/me
+ */
 export const updateShop = async (req, res) => {
-    try {
-        const { name, address, phone, currency, taxRate, billPrefix, timezone } = req.body;
+    try {
+        const { name, address, phone, currency, taxRate, billPrefix, timezone } = req.body;
+        // Note: slug is intentionally not accepted here — it's set once at
+        // creation and kept stable so any links/QR codes built on it don't break.
 
-        // Use findOneAndUpdate to ensure we only update the logged-in user's shop
-        const shop = await Shop.findOneAndUpdate(
-            { _id: req.user.shopId },
-            { name, address, phone, currency, taxRate, billPrefix, timezone },
-            { new: true, runValidators: true }
-        );
+        // Use findOneAndUpdate to ensure we only update the logged-in user's shop
+        const shop = await Shop.findOneAndUpdate(
+            { _id: req.user.shopId },
+            { name, address, phone, currency, taxRate, billPrefix, timezone },
+            { new: true, runValidators: true }
+        );
 
-        if (!shop) return res.status(404).json({ success: false, error: 'Shop not found' });
+        if (!shop) return res.status(404).json({ success: false, error: 'Shop not found' });
 
-        res.status(200).json({ success: true, data: shop });
-    } catch (error) {
-        res.status(400).json({ success: false, error: error.message });
-    }
+        res.status(200).json({ success: true, data: shop });
+    } catch (error) {
+        res.status(400).json({ success: false, error: error.message });
+    }
 };

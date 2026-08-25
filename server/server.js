@@ -3,11 +3,11 @@ import dotenv from 'dotenv';
 import colors from 'colors';
 import cors from 'cors';
 import dns from 'dns';
+import cookieParser from 'cookie-parser';           // ✅ NEW
 import connectDB from './config/db.js';
 import helmet from 'helmet';
 import morgan from 'morgan';
 
-// Routes
 import authRoutes from './routes/authRoutes.js';
 import productRoutes from './routes/productRoutes.js';
 import orderRoutes from './routes/orderRoutes.js';
@@ -23,13 +23,11 @@ import userRoutes from './routes/userRoutes.js';
 import staffRoutes from './routes/staffRoutes.js';
 import profileRoutes from './routes/profileRoutes.js';
 import { startSubscriptionReminders } from './jobs/subscriptionReminder.js';
+import storefrontRoutes from './routes/storefrontRoutes.js';
+import storefrontCheckoutRoutes from './routes/storefrontCheckoutRoutes.js';  // ✅ NEW
 
 dotenv.config();
 
-// ── IPv4 FIRST: Must run before ANY DNS lookup (Railway/Render fix) ──
-// dns.setDefaultResultOrder('ipv4first');
-
-// Fix DNS resolution issues (common in some Sri Lankan ISPs)
 if (process.env.NODE_ENV !== 'production') {
     dns.setServers(['8.8.8.8', '1.1.1.1']);
 }
@@ -43,23 +41,23 @@ app.listen(PORT, '0.0.0.0', () => {
 });
 
 app.use(helmet());
-// Middleware
 
-// 🛡️ PRODUCTION CORS CONFIGURATION (STRICT)
-// ==========================================
 const allowedOrigins = [
-  'https://app.nexiacore.shop',       // Primary SaaS Domain
-  'https://nexia-core.vercel.app',    // Vercel Fallback
-  'http://localhost',                 // Capacitor Android WebView
-  'capacitor://localhost',            // Capacitor iOS WebView
-  'http://localhost:5173',            // Vite Local Dev
-  'http://localhost:4173'             // Vite Preview
+  'https://app.nexiacore.shop',
+  'https://nexia-core.vercel.app',
+  'http://localhost',
+  'capacitor://localhost',
+  'http://localhost:5173',
+  'http://localhost:4173',
+  'http://localhost:3000',
+  'https://store.nexiacore.shop',   // ✅ ADDED — was missing entirely, production storefront would have been CORS-blocked
+  // ❌ REMOVED: 'http://localhost:5000/api' — the backend's own origin,
+  // can never be the value of a browser's Origin header calling itself
 ];
 app.use(cors({
   origin: function (origin, callback) {
-    // allow requests with no origin (like mobile apps or curl requests)
     if (!origin) return callback(null, true);
-    
+
     if (allowedOrigins.indexOf(origin) !== -1) {
       callback(null, true);
     } else {
@@ -73,11 +71,11 @@ app.use(cors({
 }));
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
+app.use(cookieParser());   // ✅ NEW — required for req.cookies to exist at all; must come before any route that reads it
 if (process.env.NODE_ENV === 'development') {
     app.use(morgan('dev'));
 }
 
-// Health check
 app.get('/api/health', (req, res) => {
     res.status(200).json({
         status: "OK",
@@ -86,7 +84,6 @@ app.get('/api/health', (req, res) => {
     });
 });
 
-// Routes
 app.use('/api/auth', authRoutes);
 app.use('/api/products', productRoutes);
 app.use('/api/orders', orderRoutes);
@@ -100,8 +97,10 @@ app.use('/api/subscription', subscriptionRoutes);
 app.use('/api/super-admin', superAdminRoutes);
 app.use('/api/users', userRoutes);
 app.use('/api/staff', staffRoutes);
-app.use('/api/profile', profileRoutes); 
-// ❗ 404 handler (after routes)
+app.use('/api/profile', profileRoutes);
+app.use('/api/storefront', storefrontRoutes);
+app.use('/api/storefront/:shopSlug', storefrontCheckoutRoutes);   // ✅ NEW — additive, disjoint paths from storefrontRoutes above
+
 app.use((req, res) => {
     res.status(404).json({
         success: false,
@@ -109,7 +108,6 @@ app.use((req, res) => {
     });
 });
 
-// ❗ Error handler (LAST middleware)
 app.use((err, req, res, next) => {
     console.error(err.stack);
 
@@ -119,7 +117,7 @@ app.use((err, req, res, next) => {
     });
 });
 
-// ✅ Controlled startup
+
 const startServer = async () => {
     try {
         await connectDB();

@@ -14,7 +14,7 @@ const generateToken = (id, role, shopId) => {
 // @desc   Register a new Shop and Owner
 // @route  POST /api/auth/register
 export const register = async (req, res) => {
-    // ━━━ 🛡️ ALREADY-LOGGED-IN GUARD ━━━
+    // ━━━  ALREADY-LOGGED-IN GUARD ━━━
     const authHeader = req.headers.authorization;
     if (authHeader && authHeader.startsWith('Bearer ')) {
         try {
@@ -33,7 +33,7 @@ export const register = async (req, res) => {
 
     const { verificationToken, shopName, name, email, password, phone, address, plan } = req.body;
 
-    // ━━━ 🛡️ NEW: EMAIL VERIFICATION GUARD ━━━
+    // ━━━  NEW: EMAIL VERIFICATION GUARD ━━━
     if (!verificationToken) {
         return res.status(400).json({ success: false, error: 'Email verification required before registration.' });
     }
@@ -47,7 +47,7 @@ export const register = async (req, res) => {
     }
     // ━━━ END VERIFICATION GUARD ━━━
 
-    // 🛡️ STRICT INPUT VALIDATION (Existing logic kept intact)
+    //  STRICT INPUT VALIDATION (Existing logic kept intact)
     if (!shopName || typeof shopName !== 'string' || shopName.trim().length < 2) {
         return res.status(400).json({ success: false, error: 'Shop name must be at least 2 characters' });
     }
@@ -138,7 +138,7 @@ export const login = async (req, res) => {
 
         if (user && (await user.matchPassword(password))) {
             
-            // ━━━ 🛡️ SECURITY GUARD 1: Block unverified accounts ━━━
+            // ━━━  SECURITY GUARD 1: Block unverified accounts ━━━
             if (user.isEmailVerified === false) {
                 return res.status(403).json({
                     success: false,
@@ -146,7 +146,7 @@ export const login = async (req, res) => {
                 });
             }
 
-            // ━━━ 🛡️ SECURITY GUARD 2: Block Deactivated (Inactive) accounts ━━━
+            // ━━━  SECURITY GUARD 2: Block Deactivated (Inactive) accounts ━━━
             if (user.isActive === false) {
                 return res.status(403).json({
                     success: false,
@@ -208,7 +208,7 @@ export const registerStaff = async (req, res) => {
             return res.status(400).json({ success: false, error: 'Email already registered.' });
         }
 
-        // 🔒 FORCE TENANT ISOLATION
+        //  FORCE TENANT ISOLATION
         const user = await User.create({
             name: name.trim(),
             email: normalizedEmail,
@@ -276,7 +276,7 @@ export const sendOtp = async (req, res) => {
             expiresAt: new Date(Date.now() + 10 * 60 * 1000) 
         });
 
-        // ━━━ 🛡️ RESEND EMAIL SENDING ━━━
+        // ━━━  RESEND EMAIL SENDING ━━━
         const resend = new Resend(process.env.RESEND_API_KEY);
         const { error: emailError } = await resend.emails.send({
             from: process.env.EMAIL_FROM,
@@ -353,7 +353,7 @@ export const verifyOtp = async (req, res) => {
         record.isUsed = true;
         await record.save();
 
-        // 🛡️ Generate short-lived Verification Token (30 mins) for the Registration Phase
+        //  Generate short-lived Verification Token (30 mins) for the Registration Phase
         const verificationToken = jwt.sign(
             { email: normalizedEmail, verified: true },
             process.env.JWT_SECRET,
@@ -461,7 +461,7 @@ export const sendPasswordResetOtp = async (req, res) => {
                     Enter this code on the password reset page to set a new password.
                   </p>
                   <p style="margin:0;font-size:13px;color:#475569;line-height:1.6;padding:16px;background:#0f172a;border-radius:8px;border-left:3px solid #1d4ed8;">
-                    🔒 If you didn't request a password reset, your account is safe. You can safely ignore this email — no changes have been made.
+                     If you didn't request a password reset, your account is safe. You can safely ignore this email — no changes have been made.
                   </p>
                 </td>
               </tr>
@@ -479,7 +479,7 @@ export const sendPasswordResetOtp = async (req, res) => {
       </html>
     `;
 
-    // ━━━ 🛡️ RESEND EMAIL SENDING ━━━
+    // ━━━  RESEND EMAIL SENDING ━━━
     const resend = new Resend(process.env.RESEND_API_KEY);
     const { error: emailError } = await resend.emails.send({
       from: process.env.EMAIL_FROM,

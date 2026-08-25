@@ -81,9 +81,9 @@ export const verifyPayment = async (req, res) => {
   try {
     const { action, rejectionReason } = req.body;
 
-    // 🛡️ BUG 2 FIX: Atomic Lock for Race Conditions
-    // findOneAndUpdate එකෙන් document එක හොයාගෙන ඒ වෙලාවෙම 'processing_lock' එකට දානවා.
-    // මේකෙන් අනිත් අයට මේක access කරන එක block වෙනවා.
+    //  BUG 2 FIX: Atomic Lock for Race Conditions
+    // Using findOneAndUpdate to find the document and set 'processing_lock' at that moment.
+    // This blocks others from accessing it.
     const payment = await ShopPayment.findOneAndUpdate(
       { _id: req.params.id, status: 'pending_verification' },
       { $set: { status: 'processing_lock' } },
@@ -117,7 +117,7 @@ export const verifyPayment = async (req, res) => {
 
     if (action === 'reject') {
       if (!rejectionReason) {
-         // Lock එක අයින් කරලා ආයෙත් pending දානවා Reason එකක් නැත්නම්
+         // Remove the lock and set it back to pending if there's no reason
          payment.status = 'pending_verification';
          await payment.save();
          return res.status(400).json({ success: false, error: 'Rejection reason is required' });
@@ -135,7 +135,7 @@ export const verifyPayment = async (req, res) => {
       return res.status(200).json({ success: true, message: 'Payment rejected. Shop notified.' });
     }
 
-    // Invalid action එකක් ආවොත් Lock එක අයින් කරන්න
+    // If an invalid action comes, remove the lock
     payment.status = 'pending_verification';
     await payment.save();
     return res.status(400).json({ success: false, error: 'Invalid action' });
@@ -153,15 +153,15 @@ export const toggleShopStatus = async (req, res) => {
     shop.isActive = !shop.isActive;
 
     if (!shop.isActive) {
-      // කඩේ Off කරද්දී අනිවාර්යයෙන්ම Cancelled වෙනවා
+      // When the shop is turned off, it must be cancelled
       shop.planStatus = 'cancelled';
     } else {
-      // කඩේ ආයෙත් On කරද්දී බලන ලොජික් එක
+      // When the shop is turned on again, check this logic
       if (shop.subscriptionPlan === 'free') {
-        // 💡 FIX: Plan එක Free නම්, කවදාවත් Expire වෙන්නේ නැති නිසා කෙලින්ම Active කරනවා
+        //  FIX: If the Plan is Free, it never expires so activate it directly
         shop.planStatus = 'active'; 
       } else {
-        // Pro හෝ Enterprise නම්, Expiry Date එක අනුව Active ද Expired ද කියලා තීරණය කරනවා
+        // If Pro or Enterprise, determine if it's Active or Expired based on the Expiry Date
         shop.planStatus = (shop.planExpiresAt && new Date(shop.planExpiresAt) > new Date()) ? 'active' : 'expired';
       }
     }
@@ -188,7 +188,7 @@ export const downgradeShopPlan = async (req, res) => {
 
     const oldPlan = shop.subscriptionPlan;
 
-    // 1. Shop එකේ Plan විස්තර Update කිරීම (SaaS Edge Case: Reset Expiries)
+    // 1. Updating the Shop's Plan details (SaaS Edge Case: Reset Expiries)
     shop.subscriptionPlan = 'free';
     shop.planStatus = 'active'; // Free plan is always active
     shop.planExpiresAt = null;  // No expiry for free
@@ -196,15 +196,15 @@ export const downgradeShopPlan = async (req, res) => {
     
     await shop.save();
 
-    // 2. Audit Trail එකක් තැබීම (Payment History අවුල් නොවීම සඳහා)
+    // 2. Creating an Audit Trail (to prevent Payment History issues)
     const auditRecord = new ShopPayment({
       shopId: shop._id,
       plan: 'free',
       amount: 0,
-      paymentMethod: 'Free', // Schema එකේ තියෙන Enum එක පාවිච්චි කිරීම
+      paymentMethod: 'Free', // Using the Enum defined in the Schema
       status: 'completed',
       notes: `Manual downgrade from ${oldPlan.toUpperCase()} by Super Admin`,
-      recordedBy: req.user._id, // Super Admin ගේ ID එක
+      recordedBy: req.user._id, // Super Admin's ID
       verifiedBy: req.user._id,
       verifiedAt: new Date()
     });

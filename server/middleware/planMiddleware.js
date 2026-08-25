@@ -2,17 +2,17 @@ import Shop from '../models/Shop.js';
 import Product from '../models/Product.js';
 import User from '../models/User.js';
 
-// ━━━ 1. PLAN CONFIGURATION (MUST BE AT THE TOP) ━━━
 const PLAN_FEATURES = {
     free: {
-        maxProducts: 500, // 👈 Testing limit
-        maxUsers: 1,    // 👈 Testing limit
+        maxProducts: 500,
+        maxUsers: 1,
         customerCredit: false,
         analytics: false,
         stockForecast: false,
         expiryAlerts: false,
         bulkUpload: false,
         advancedReports: false,
+        storefront: false,   // ✅ NEW — was missing entirely; requireFeature('storefront') was previously always false for every plan
     },
     pro: {
         maxProducts: 5000,
@@ -23,6 +23,7 @@ const PLAN_FEATURES = {
         expiryAlerts: true,
         bulkUpload: true,
         advancedReports: true,
+        storefront: true,    // ✅ NEW
     },
     enterprise: {
         maxProducts: Infinity,
@@ -33,32 +34,27 @@ const PLAN_FEATURES = {
         expiryAlerts: true,
         bulkUpload: true,
         advancedReports: true,
+        storefront: true,    // ✅ NEW
     }
 };
 
-// ━━━ 2. HELPER FUNCTION ━━━
 const getEffectivePlan = async (shopId) => {
     const shop = await Shop.findById(shopId).select('subscriptionPlan planStatus trialEndsAt');
     if (!shop) return 'free';
 
-    
     const planStatus = shop.planStatus?.toLowerCase();
     const subPlan = shop.subscriptionPlan?.toLowerCase() || 'free';
 
-    // Expired trial or cancelled → treat as free
     if (planStatus === 'expired' || planStatus === 'cancelled') return 'free';
 
-    // Trial counts as pro (full features during trial)
     if (planStatus === 'trial') {
         const now = new Date();
-        if (shop.trialEndsAt && now > shop.trialEndsAt) return 'free'; // trial ended
-        return subPlan === 'free' ? 'pro' : subPlan; 
+        if (shop.trialEndsAt && now > shop.trialEndsAt) return 'free';
+        return subPlan === 'free' ? 'pro' : subPlan;
     }
 
     return subPlan;
 };
-
-// ━━━ 3. MIDDLEWARE FUNCTIONS ━━━
 
 export const checkProductLimit = async (req, res, next) => {
     try {
@@ -67,9 +63,9 @@ export const checkProductLimit = async (req, res, next) => {
 
         if (limit === Infinity) return next();
 
-        const currentCount = await Product.countDocuments({ 
+        const currentCount = await Product.countDocuments({
             $or: [{ shop: req.user.shopId }, { shopId: req.user.shopId }],
-            status: { $ne: 'archived' } 
+            status: { $ne: 'archived' }
         });
 
         console.log(`[PLAN CHECK] Shop: ${req.user.shopId} | Plan: ${effectivePlan} | Active Products: ${currentCount} | Limit: ${limit}`);
@@ -87,6 +83,7 @@ export const checkProductLimit = async (req, res, next) => {
         res.status(500).json({ success: false, error: 'Failed to verify product limit' });
     }
 };
+
 export const checkUserLimit = async (req, res, next) => {
     try {
         const effectivePlan = await getEffectivePlan(req.user.shopId);
@@ -94,8 +91,7 @@ export const checkUserLimit = async (req, res, next) => {
 
         if (limit === Infinity) return next();
 
-        // Count current staff for this shop
-        const currentCount = await User.countDocuments({ shopId: req.user.shopId }); 
+        const currentCount = await User.countDocuments({ shopId: req.user.shopId });
 
         if (currentCount >= limit) {
             return res.status(403).json({
@@ -111,9 +107,7 @@ export const checkUserLimit = async (req, res, next) => {
     }
 };
 
-// 💡 PRO FIX: Remove the duplicate checkStaffLimit logic and alias it to checkUserLimit 
-// This ensures any route using 'checkStaffLimit' still works perfectly but uses the new logic!
-export const checkStaffLimit = checkUserLimit; 
+export const checkStaffLimit = checkUserLimit;
 
 export const requireFeature = (featureName) => {
     return async (req, res, next) => {

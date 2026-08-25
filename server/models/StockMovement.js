@@ -53,7 +53,13 @@ const StockMovementSchema = new mongoose.Schema({
     userId: {
         type: mongoose.Schema.Types.ObjectId,
         ref: 'User',
-        required: true
+        default: null
+    },
+
+    source: {
+        type: String,
+        enum: ['pos', 'storefront'],
+        default: 'pos'
     },
 
     // 📝 NOTE

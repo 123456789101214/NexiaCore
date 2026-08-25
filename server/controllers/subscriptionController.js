@@ -121,7 +121,7 @@ export const upgradePlan = async (req, res) => {
       return res.status(200).json({ success: true, message: 'Switched to Free plan successfully' });
     }
 
-    // 🛡️ FIX: Calculate Amount based on plan (Pro: 2999, Enterprise: 15000)
+    //  FIX: Calculate Amount based on plan (Pro: 2999, Enterprise: 15000)
     let amount = 0;
     if (plan === 'pro') amount = 2999;
     if (plan === 'enterprise') amount = 15000;
@@ -137,7 +137,7 @@ export const upgradePlan = async (req, res) => {
       await ShopPayment.create({
         shopId,
         plan,
-        amount, // 💡 දැන් මෙතනට අදාළ ගාණ හරියටම එනවා
+        amount, // Now the correct amount comes to this field
         currency: shop.currency || 'LKR',
         paymentMethod: 'Online Transfer',
         transactionId: transactionId.trim(),
@@ -163,7 +163,7 @@ export const upgradePlan = async (req, res) => {
       await ShopPayment.create({
         shopId,
         plan,
-        amount, // 💡 මෙතනටත් අදාළ ගාණ හරියටම එනවා
+        amount, // Here too the correct amount comes to this field
         currency: shop.currency || 'LKR',
         paymentMethod: 'Bank Deposit',
         receiptUrl: req.file.path,
@@ -311,11 +311,11 @@ export const payhereNotify = async (req, res) => {
       planStatus: 'active',
       planStartedAt: new Date(),
       planExpiresAt: thirtyDaysFromNow,
-      trialEndsAt: new Date() // 💡 FIX 2: End any active trial immediately
+      trialEndsAt: new Date() // FIX 2: End any active trial immediately
     });
 
-    // 💡 FIX 3: Add success log for backend visibility
-    console.log(`✅ PayHere Activated: Shop=${shopId} Plan=${plan} Order=${order_id}`);
+    // FIX 3: Add success log for backend visibility
+    console.log(` PayHere Activated: Shop=${shopId} Plan=${plan} Order=${order_id}`);
 
     // MUST return 200 OK string for PayHere
     res.status(200).send('OK');

@@ -56,7 +56,7 @@ export const createGRN = async (req, res) => {
                 }
             });
 
-            // 📊 Prepare Audit Log Snapshot
+            //  Prepare Audit Log Snapshot
             stockMovements.push({
                 shopId,
                 productId: product._id,
@@ -64,7 +64,7 @@ export const createGRN = async (req, res) => {
                 quantity: Number(item.quantity),
                 previousBalance: product.stock,
                 balanceAfter: product.stock + Number(item.quantity),
-                referenceId: grnObjectId, // 💡 Linked to pre-generated ID
+                referenceId: grnObjectId, //  Linked to pre-generated ID
                 onModel: 'GRN',
                 userId: req.user._id,
                 note: `Inward: ${product.name} @ Rs.${item.unitCost}`
@@ -105,7 +105,7 @@ export const createGRN = async (req, res) => {
         const grnNumber = `GRN-${shopId.toString().slice(-4).toUpperCase()}-${Date.now()}`;
         
         const grn = await GRN.create([{
-            _id: grnObjectId, // 💡 Using the pre-linked ID
+            _id: grnObjectId, //  Using the pre-linked ID
             shopId,
             grnNumber,
             supplierId,
