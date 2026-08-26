@@ -14,13 +14,11 @@ const StoreCustomerSchema = new mongoose.Schema({
     email: {
         type: String,
         trim: true,
-        lowercase: true,
-        default: null
+        lowercase: true
     },
     phone: {
         type: String,
-        trim: true,
-        default: null
+        trim: true
     },
     isVerified: {
         type: Boolean,
