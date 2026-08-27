@@ -11,7 +11,7 @@ const Settings = () => {
     const [isLoading, setIsLoading] = useState(true);
 
     const [formData, setFormData] = useState({
-        name: '', phone: '', address: '', currency: 'LKR', taxRate: 0, billPrefix: 'INV', timezone: 'Asia/Colombo'
+        name: '', phone: '', address: '', currency: 'LKR', taxRate: 0, billPrefix: 'INV', timezone: 'Asia/Colombo', deliveryFee: 0
     });
 
     const [showUpgradeModal, setShowUpgradeModal] = useState(false);
@@ -33,7 +33,8 @@ const Settings = () => {
                 setFormData({
                     name: shop.name || '', phone: shop.phone || '', address: shop.address || '',
                     currency: shop.currency || 'LKR', taxRate: shop.taxRate || 0,
-                    billPrefix: shop.billPrefix || 'INV', timezone: shop.timezone || 'Asia/Colombo'
+                    billPrefix: shop.billPrefix || 'INV', timezone: shop.timezone || 'Asia/Colombo',
+                    deliveryFee: shop.deliveryFee || 0 // Added dynamic fee
                 });
             }
         } catch (error) {
@@ -207,6 +208,8 @@ const Settings = () => {
                         <div><label className="text-[10px] font-black text-slate-400 dark:text-slate-500 uppercase tracking-widest ml-1 transition-colors">Base Currency</label><input type="text" className="w-full mt-2 p-4 bg-slate-50 dark:bg-slate-900/50 border-none rounded-2xl font-bold text-sm text-slate-800 dark:text-slate-200 outline-none focus:ring-2 focus:ring-blue-500/20 focus:bg-white dark:focus:bg-slate-800 uppercase transition-all" value={formData.currency} onChange={e => setFormData({ ...formData, currency: e.target.value })} /></div>
                         <div><label className="text-[10px] font-black text-slate-400 dark:text-slate-500 uppercase tracking-widest ml-1 transition-colors">Tax Rate (%)</label><input type="number" step="0.01" min="0" max="100" className="w-full mt-2 p-4 bg-slate-50 dark:bg-slate-900/50 border-none rounded-2xl font-bold text-sm text-slate-800 dark:text-slate-200 outline-none focus:ring-2 focus:ring-blue-500/20 focus:bg-white dark:focus:bg-slate-800 transition-all" value={formData.taxRate} onChange={e => setFormData({ ...formData, taxRate: parseFloat(e.target.value) || 0 })} /></div>
                         <div><label className="text-[10px] font-black text-slate-400 dark:text-slate-500 uppercase tracking-widest ml-1 transition-colors">Invoice Prefix</label><input type="text" className="w-full mt-2 p-4 bg-slate-50 dark:bg-slate-900/50 border-none rounded-2xl font-bold text-sm text-slate-800 dark:text-slate-200 outline-none focus:ring-2 focus:ring-blue-500/20 focus:bg-white dark:focus:bg-slate-800 uppercase transition-all" value={formData.billPrefix} onChange={e => setFormData({ ...formData, billPrefix: e.target.value })} /></div>
+                        {/* 💡 NEW FIELD: Dynamic Delivery Fee */}
+                        <div><label className="text-[10px] font-black text-slate-400 dark:text-slate-500 uppercase tracking-widest ml-1 transition-colors">Delivery Fee (LKR)</label><input type="number" min="0" className="w-full mt-2 p-4 bg-slate-50 dark:bg-slate-900/50 border-none rounded-2xl font-bold text-sm text-slate-800 dark:text-slate-200 outline-none focus:ring-2 focus:ring-blue-500/20 focus:bg-white dark:focus:bg-slate-800 transition-all" value={formData.deliveryFee} onChange={e => setFormData({ ...formData, deliveryFee: parseFloat(e.target.value) || 0 })} /></div>
                     </div>
                     <button type="submit" className="mt-8 md:mt-10 w-full md:w-auto px-8 py-4 bg-blue-600 text-white font-black text-xs uppercase tracking-widest rounded-[1.5rem] flex justify-center items-center gap-2 hover:bg-blue-700 active:scale-95 shadow-xl shadow-blue-100 dark:shadow-none transition-all"><Save size={16} /> Save Configuration</button>
                 </form>

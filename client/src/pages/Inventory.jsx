@@ -17,7 +17,7 @@ import {
     // Clothing & Fashion
     Shirt, Scissors, ShoppingBag,
     // Default Fallbacks
-    Box, Tag, ShoppingCart, Camera 
+    Box, Tag, ShoppingCart, Camera
 } from 'lucide-react';
 import Swal from 'sweetalert2';
 import * as XLSX from 'xlsx';
@@ -237,8 +237,8 @@ const Inventory = () => {
                         <div
                             key={index}
                             className={`absolute inset-0 flex items-center justify-center transition-all duration-700 ease-[cubic-bezier(0.4,0,0.2,1)] ${index === activeIndex
-                                    ? 'opacity-100 scale-100 rotate-0'
-                                    : 'opacity-0 scale-50 -rotate-12'
+                                ? 'opacity-100 scale-100 rotate-0'
+                                : 'opacity-0 scale-50 -rotate-12'
                                 }`}
                         >
                             <Icon size={14} className="text-blue-600 dark:text-blue-400" />
@@ -333,76 +333,76 @@ const Inventory = () => {
             </div>
         );
     }
-    
 
-// Owner, Admin, Manager ට විතරක් Edit කරන්න දෙන්න
-const canEdit = ['owner', 'admin', 'manager'].includes(user?.role);
 
-const handleQuickImageUpdate = async (productId, file) => {
-    if (!file) return;
+    // Owner, Admin, Manager ට විතරක් Edit කරන්න දෙන්න
+    const canEdit = ['owner', 'admin', 'manager'].includes(user?.role);
 
-    // 🛡️ FRONTEND FIX: Client-side Validation
-    if (!file.type.startsWith('image/')) {
-        Swal.fire({ 
-            title: 'Invalid File', 
-            text: 'Please select a valid image file (JPG, PNG).', 
-            icon: 'error',
-            customClass: { popup: 'rounded-[2rem] dark:bg-slate-900 dark:text-white' }
-        });
-        return;
-    }
+    const handleQuickImageUpdate = async (productId, file) => {
+        if (!file) return;
 
-    if (file.size > 5 * 1024 * 1024) {
-        Swal.fire({ 
-            title: 'File Too Large', 
-            text: 'Image size must be less than 5MB.', 
-            icon: 'error',
-            customClass: { popup: 'rounded-[2rem] dark:bg-slate-900 dark:text-white' }
-        });
-        return;
-    }
-
-    // Spinner එක on කරනවා
-    setUploadingImageId(productId);
-    
-    const formData = new FormData();
-    formData.append('image', file);
-
-    try {
-        const config = {
-            headers: { 'Content-Type': 'multipart/form-data' }
-        };
-
-        const res = await API.put(`/products/${productId}`, formData, config);
-
-        if (res.data.success) {
-            // 👑 UX UPGRADE: Loku popup එකක් වෙනුවට ලස්සන Toast එකක් දෙනවා (කාර්යයට බාධා නොකරන්න)
-            const Toast = Swal.mixin({
-                toast: true,
-                position: 'top-end',
-                showConfirmButton: false,
-                timer: 3000,
-                timerProgressBar: true,
-                customClass: { popup: 'dark:bg-slate-900 dark:text-white' }
+        // 🛡️ FRONTEND FIX: Client-side Validation
+        if (!file.type.startsWith('image/')) {
+            Swal.fire({
+                title: 'Invalid File',
+                text: 'Please select a valid image file (JPG, PNG).',
+                icon: 'error',
+                customClass: { popup: 'rounded-[2rem] dark:bg-slate-900 dark:text-white' }
             });
-            Toast.fire({ icon: 'success', title: 'Image updated successfully!' });
-            
-            // 🔄 මේකෙන් Table එක ආයෙත් Refresh කරගන්න (ඔයාගේ function එකේ නම දෙන්න)
-            if (typeof fetchProducts === 'function') fetchProducts(); 
+            return;
         }
-    } catch (error) {
-        console.error("Quick Image Update Error:", error);
-        Swal.fire({
-            title: 'Update Failed',
-            text: error.response?.data?.error || 'Failed to update image directly.',
-            icon: 'error',
-            customClass: { popup: 'rounded-[2rem] dark:bg-slate-900 dark:text-white' }
-        });
-    } finally {
-        // Spinner එක off කරනවා
-        setUploadingImageId(null);
-    }
-};
+
+        if (file.size > 5 * 1024 * 1024) {
+            Swal.fire({
+                title: 'File Too Large',
+                text: 'Image size must be less than 5MB.',
+                icon: 'error',
+                customClass: { popup: 'rounded-[2rem] dark:bg-slate-900 dark:text-white' }
+            });
+            return;
+        }
+
+        // Spinner එක on කරනවා
+        setUploadingImageId(productId);
+
+        const formData = new FormData();
+        formData.append('image', file);
+
+        try {
+            const config = {
+                headers: { 'Content-Type': 'multipart/form-data' }
+            };
+
+            const res = await API.put(`/products/${productId}`, formData, config);
+
+            if (res.data.success) {
+                // 👑 UX UPGRADE: Loku popup එකක් වෙනුවට ලස්සන Toast එකක් දෙනවා (කාර්යයට බාධා නොකරන්න)
+                const Toast = Swal.mixin({
+                    toast: true,
+                    position: 'top-end',
+                    showConfirmButton: false,
+                    timer: 3000,
+                    timerProgressBar: true,
+                    customClass: { popup: 'dark:bg-slate-900 dark:text-white' }
+                });
+                Toast.fire({ icon: 'success', title: 'Image updated successfully!' });
+
+                // 🔄 මේකෙන් Table එක ආයෙත් Refresh කරගන්න (ඔයාගේ function එකේ නම දෙන්න)
+                if (typeof fetchProducts === 'function') fetchProducts();
+            }
+        } catch (error) {
+            console.error("Quick Image Update Error:", error);
+            Swal.fire({
+                title: 'Update Failed',
+                text: error.response?.data?.error || 'Failed to update image directly.',
+                icon: 'error',
+                customClass: { popup: 'rounded-[2rem] dark:bg-slate-900 dark:text-white' }
+            });
+        } finally {
+            // Spinner එක off කරනවා
+            setUploadingImageId(null);
+        }
+    };
 
     return (
         <div className="space-y-6 transition-colors duration-500">
@@ -495,112 +495,112 @@ const handleQuickImageUpdate = async (productId, file) => {
             <div className="bg-white dark:bg-slate-900/60 backdrop-blur-md rounded-[2.5rem] border border-slate-100 dark:border-slate-800/60 shadow-sm dark:shadow-none overflow-hidden transition-colors">
                 <div className="overflow-x-auto">
                     <ScrollableTableWrapper>
-    <table className="w-full text-left border-collapse">
-        <thead className="bg-slate-50/50 dark:bg-slate-800/30 border-b border-slate-100 dark:border-slate-700/50 transition-colors">
-            <tr>
-                <th className="px-6 py-5 text-xs font-bold text-slate-400 dark:text-slate-500 uppercase tracking-widest">Product Details</th>
-                <th className="px-6 py-5 text-xs font-bold text-slate-400 dark:text-slate-500 uppercase tracking-widest">Category</th>
-                {isManager && <th className="px-6 py-5 text-xs font-bold text-slate-400 dark:text-slate-500 uppercase tracking-widest">Buying</th>}
-                <th className="px-6 py-5 text-xs font-bold text-slate-400 dark:text-slate-500 uppercase tracking-widest">Selling</th>
-                <th className="px-6 py-5 text-xs font-bold text-slate-400 dark:text-slate-500 uppercase tracking-widest">Stock</th>
-                
-                {/* 🚀 SENIOR FIX: Added 'sticky right-0 z-10' and background colors so it floats over scrolled data */}
-                {isManager && <th className="px-6 py-5 text-xs font-bold text-slate-400 dark:text-slate-500 uppercase tracking-widest text-right sticky right-0 z-10 bg-slate-50/90 dark:bg-slate-800/90 backdrop-blur-sm shadow-[-4px_0_12px_rgba(0,0,0,0.02)] dark:shadow-none">Actions</th>}
-            </tr>
-        </thead>
-        <tbody className="divide-y divide-slate-50 dark:divide-slate-800/50">
-            {filteredProducts.map((product) => (
-                <tr key={product._id} className="hover:bg-slate-50/50 dark:hover:bg-slate-800/40 transition-colors group">
+                        <table className="w-full text-left border-collapse">
+                            <thead className="bg-slate-50/50 dark:bg-slate-800/30 border-b border-slate-100 dark:border-slate-700/50 transition-colors">
+                                <tr>
+                                    <th className="px-6 py-5 text-xs font-bold text-slate-400 dark:text-slate-500 uppercase tracking-widest">Product Details</th>
+                                    <th className="px-6 py-5 text-xs font-bold text-slate-400 dark:text-slate-500 uppercase tracking-widest">Category</th>
+                                    {isManager && <th className="px-6 py-5 text-xs font-bold text-slate-400 dark:text-slate-500 uppercase tracking-widest">Buying</th>}
+                                    <th className="px-6 py-5 text-xs font-bold text-slate-400 dark:text-slate-500 uppercase tracking-widest">Selling</th>
+                                    <th className="px-6 py-5 text-xs font-bold text-slate-400 dark:text-slate-500 uppercase tracking-widest">Stock</th>
 
-                    {/* 1. PRODUCT DETAILS COLUMN */}
-                    <td className="px-4 md:px-6 py-4">
-    <div className="flex items-center gap-3 md:gap-4">
-        
-        {/* 👑 ARCHITECT UPGRADE: Added 'relative' and 'group/image' to the existing container */}
-        <div className="relative group/image w-10 h-10 md:w-12 md:h-12 shrink-0 min-w-[2.5rem] md:min-w-[3rem] bg-slate-50 dark:bg-slate-800/50 border border-slate-100 dark:border-slate-700/50 rounded-xl md:rounded-2xl flex items-center justify-center overflow-hidden shadow-sm dark:shadow-none group-hover:border-blue-200 dark:group-hover:border-blue-500/50 transition-all">
-            
-            {/* 1. Existing Image Render */}
-            {product.image ? (
-                <img src={product.image} alt={product.name} className="w-full h-full object-cover" onError={(e) => { e.target.src = 'https://placehold.co/150?text=No+Image' }} />
-            ) : (
-                <Package size={22} className="text-slate-300 dark:text-slate-500" />
-            )}
+                                    {/* 🚀 SENIOR FIX: Added 'sticky right-0 z-10' and background colors so it floats over scrolled data */}
+                                    {isManager && <th className="px-6 py-5 text-xs font-bold text-slate-400 dark:text-slate-500 uppercase tracking-widest text-right sticky right-0 z-10 bg-slate-50/90 dark:bg-slate-800/90 backdrop-blur-sm shadow-[-4px_0_12px_rgba(0,0,0,0.02)] dark:shadow-none">Actions</th>}
+                                </tr>
+                            </thead>
+                            <tbody className="divide-y divide-slate-50 dark:divide-slate-800/50">
+                                {filteredProducts.map((product) => (
+                                    <tr key={product._id} className="hover:bg-slate-50/50 dark:hover:bg-slate-800/40 transition-colors group">
 
-            {/* 2. NEW: Loading Overlay (Shows only when THIS specific image is uploading) */}
-            {uploadingImageId === product._id && (
-                <div className="absolute inset-0 bg-slate-900/60 backdrop-blur-[2px] flex items-center justify-center z-10 transition-all">
-                    <Loader2 size={16} className="text-white animate-spin" />
-                </div>
-            )}
+                                        {/* 1. PRODUCT DETAILS COLUMN */}
+                                        <td className="px-4 md:px-6 py-4">
+                                            <div className="flex items-center gap-3 md:gap-4">
 
-            {/* 3. NEW: Quick Edit Hover Overlay (Shows only to authorized users on hover) */}
-            {canEdit && uploadingImageId !== product._id && (
-                <label className="absolute inset-0 bg-slate-900/60 flex items-center justify-center opacity-0 group-hover/image:opacity-100 transition-all duration-200 cursor-pointer z-10 hover:bg-slate-900/80 m-0">
-                    <Camera size={16} className="text-white transform scale-75 group-hover/image:scale-100 transition-transform duration-200" />
-                    <input 
-                        type="file" 
-                        className="hidden" 
-                        accept="image/png, image/jpeg, image/jpg, image/webp"
-                        onChange={(e) => {
-                            handleQuickImageUpdate(product._id, e.target.files[0]);
-                            e.target.value = ''; // Reset input to allow selecting the same file again
-                        }} 
-                    />
-                </label>
-            )}
-        </div>
+                                                {/* 👑 ARCHITECT UPGRADE: Added 'relative' and 'group/image' to the existing container */}
+                                                <div className="relative group/image w-10 h-10 md:w-12 md:h-12 shrink-0 min-w-[2.5rem] md:min-w-[3rem] bg-slate-50 dark:bg-slate-800/50 border border-slate-100 dark:border-slate-700/50 rounded-xl md:rounded-2xl flex items-center justify-center overflow-hidden shadow-sm dark:shadow-none group-hover:border-blue-200 dark:group-hover:border-blue-500/50 transition-all">
 
-        {/* Existing Product Name & Barcode Text (Untouched) */}
-        <div className="flex flex-col min-w-0">
-            <span className="font-bold text-sm md:text-base text-slate-700 dark:text-slate-200 transition-colors truncate max-w-[120px] sm:max-w-[200px] md:max-w-[300px]" title={product.name}>
-                {product.name}
-            </span>
-            <span className="text-[9px] md:text-[10px] text-slate-400 dark:text-slate-500 font-mono flex items-center gap-1 transition-colors mt-0.5">
-                <Barcode size={10} /> {product.barcode || 'N/A'}
-            </span>
-        </div>
-        
-    </div>
-</td>
+                                                    {/* 1. Existing Image Render */}
+                                                    {product.image ? (
+                                                        <img src={product.image} alt={product.name} className="w-full h-full object-cover" onError={(e) => { e.target.src = 'https://placehold.co/150?text=No+Image' }} />
+                                                    ) : (
+                                                        <Package size={22} className="text-slate-300 dark:text-slate-500" />
+                                                    )}
 
-                    {/* 2. CATEGORY COLUMN */}
-                    <td className="px-4 md:px-6 py-4">
-                        <AnimatedCategoryBadge category={product.category} />
-                    </td>
+                                                    {/* 2. NEW: Loading Overlay (Shows only when THIS specific image is uploading) */}
+                                                    {uploadingImageId === product._id && (
+                                                        <div className="absolute inset-0 bg-slate-900/60 backdrop-blur-[2px] flex items-center justify-center z-10 transition-all">
+                                                            <Loader2 size={16} className="text-white animate-spin" />
+                                                        </div>
+                                                    )}
 
-                    {isManager && <td className="px-6 py-4 font-bold text-blue-600/70 dark:text-blue-400/70 transition-colors">Rs. {product.buyingPrice?.toLocaleString()}</td>}
+                                                    {/* 3. NEW: Quick Edit Hover Overlay (Shows only to authorized users on hover) */}
+                                                    {canEdit && uploadingImageId !== product._id && (
+                                                        <label className="absolute inset-0 bg-slate-900/60 flex items-center justify-center opacity-0 group-hover/image:opacity-100 transition-all duration-200 cursor-pointer z-10 hover:bg-slate-900/80 m-0">
+                                                            <Camera size={16} className="text-white transform scale-75 group-hover/image:scale-100 transition-transform duration-200" />
+                                                            <input
+                                                                type="file"
+                                                                className="hidden"
+                                                                accept="image/png, image/jpeg, image/jpg, image/webp"
+                                                                onChange={(e) => {
+                                                                    handleQuickImageUpdate(product._id, e.target.files[0]);
+                                                                    e.target.value = ''; // Reset input to allow selecting the same file again
+                                                                }}
+                                                            />
+                                                        </label>
+                                                    )}
+                                                </div>
 
-                    <td className="px-4 md:px-6 py-4 font-black text-slate-800 dark:text-slate-100 transition-colors whitespace-nowrap">Rs. {product.price.toLocaleString()}</td>
+                                                {/* Existing Product Name & Barcode Text (Untouched) */}
+                                                <div className="flex flex-col min-w-0">
+                                                    <span className="font-bold text-sm md:text-base text-slate-700 dark:text-slate-200 transition-colors truncate max-w-[120px] sm:max-w-[200px] md:max-w-[300px]" title={product.name}>
+                                                        {product.name}
+                                                    </span>
+                                                    <span className="text-[9px] md:text-[10px] text-slate-400 dark:text-slate-500 font-mono flex items-center gap-1 transition-colors mt-0.5">
+                                                        <Barcode size={10} /> {product.barcode || 'N/A'}
+                                                    </span>
+                                                </div>
 
-                    <td className="px-4 md:px-6 py-4">
-                        <div className="flex flex-col gap-1.5">
-                            <span className={`text-xs font-black transition-colors ${product.stock <= product.minStockLevel ? 'text-red-500 dark:text-red-400' : 'text-emerald-500 dark:text-emerald-400'}`}>
-                                {product.stock} {product.unit}
-                            </span>
-                            <div className="w-12 md:w-16 h-1.5 bg-slate-100 dark:bg-slate-700 rounded-full overflow-hidden transition-colors">
-                                <div className={`h-full rounded-full transition-colors ${product.stock <= product.minStockLevel ? 'bg-red-500 dark:bg-red-400' : 'bg-emerald-500 dark:bg-emerald-400'}`} style={{ width: `${Math.min((product.stock / 50) * 100, 100)}%` }} />
-                            </div>
-                        </div>
-                    </td>
+                                            </div>
+                                        </td>
 
-                    {/* 🚀 SENIOR FIX: Sticky Actions Column (matching the th styling) */}
-                    {isManager && (
-                        <td className="px-4 md:px-6 py-4 text-right sticky right-0 z-10 bg-white/90 dark:bg-[#0f172a]/90 backdrop-blur-sm group-hover:bg-slate-50/90 dark:group-hover:bg-slate-800/90 transition-colors shadow-[-4px_0_12px_rgba(0,0,0,0.02)] dark:shadow-none border-l border-transparent dark:border-slate-800/50">
-                            <div className="flex justify-end gap-1 md:gap-2">
-                                <button onClick={() => handleEdit(product)} className="p-2 md:p-2.5 hover:bg-blue-50 dark:hover:bg-blue-500/10 text-slate-400 dark:text-slate-500 hover:text-blue-600 dark:hover:text-blue-400 rounded-xl transition-all">
-                                    <Edit size={16} className="md:w-[18px] md:h-[18px]" />
-                                </button>
-                                <button onClick={() => handleDelete(product._id)} className="p-2 md:p-2.5 hover:bg-red-50 dark:hover:bg-red-500/10 text-slate-400 dark:text-slate-500 hover:text-red-600 dark:hover:text-red-400 rounded-xl transition-all">
-                                    <Trash2 size={16} className="md:w-[18px] md:h-[18px]" />
-                                </button>
-                            </div>
-                        </td>
-                    )}
-                </tr>
-            ))}
-        </tbody>
-    </table>
-</ScrollableTableWrapper>
+                                        {/* 2. CATEGORY COLUMN */}
+                                        <td className="px-4 md:px-6 py-4">
+                                            <AnimatedCategoryBadge category={product.category} />
+                                        </td>
+
+                                        {isManager && <td className="px-6 py-4 font-bold text-blue-600/70 dark:text-blue-400/70 transition-colors">Rs. {product.buyingPrice?.toLocaleString()}</td>}
+
+                                        <td className="px-4 md:px-6 py-4 font-black text-slate-800 dark:text-slate-100 transition-colors whitespace-nowrap">Rs. {product.price.toLocaleString()}</td>
+
+                                        <td className="px-4 md:px-6 py-4">
+                                            <div className="flex flex-col gap-1.5">
+                                                <span className={`text-xs font-black transition-colors ${product.stock <= product.minStockLevel ? 'text-red-500 dark:text-red-400' : 'text-emerald-500 dark:text-emerald-400'}`}>
+                                                    {product.stock} {product.unit}
+                                                </span>
+                                                <div className="w-12 md:w-16 h-1.5 bg-slate-100 dark:bg-slate-700 rounded-full overflow-hidden transition-colors">
+                                                    <div className={`h-full rounded-full transition-colors ${product.stock <= product.minStockLevel ? 'bg-red-500 dark:bg-red-400' : 'bg-emerald-500 dark:bg-emerald-400'}`} style={{ width: `${Math.min((product.stock / 50) * 100, 100)}%` }} />
+                                                </div>
+                                            </div>
+                                        </td>
+
+                                        {/* 🚀 SENIOR FIX: Sticky Actions Column (matching the th styling) */}
+                                        {isManager && (
+                                            <td className="px-4 md:px-6 py-4 text-right sticky right-0 z-10 bg-white/90 dark:bg-[#0f172a]/90 backdrop-blur-sm group-hover:bg-slate-50/90 dark:group-hover:bg-slate-800/90 transition-colors shadow-[-4px_0_12px_rgba(0,0,0,0.02)] dark:shadow-none border-l border-transparent dark:border-slate-800/50">
+                                                <div className="flex justify-end gap-1 md:gap-2">
+                                                    <button onClick={() => handleEdit(product)} className="p-2 md:p-2.5 hover:bg-blue-50 dark:hover:bg-blue-500/10 text-slate-400 dark:text-slate-500 hover:text-blue-600 dark:hover:text-blue-400 rounded-xl transition-all">
+                                                        <Edit size={16} className="md:w-[18px] md:h-[18px]" />
+                                                    </button>
+                                                    <button onClick={() => handleDelete(product._id)} className="p-2 md:p-2.5 hover:bg-red-50 dark:hover:bg-red-500/10 text-slate-400 dark:text-slate-500 hover:text-red-600 dark:hover:text-red-400 rounded-xl transition-all">
+                                                        <Trash2 size={16} className="md:w-[18px] md:h-[18px]" />
+                                                    </button>
+                                                </div>
+                                            </td>
+                                        )}
+                                    </tr>
+                                ))}
+                            </tbody>
+                        </table>
+                    </ScrollableTableWrapper>
                     {filteredProducts.length === 0 && (
                         <div className="p-8 text-center text-slate-400 dark:text-slate-500 font-medium transition-colors">No products found.</div>
                     )}

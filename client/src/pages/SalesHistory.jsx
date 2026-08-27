@@ -1,8 +1,9 @@
-import React, { useRef , useState, useEffect, useMemo } from 'react';
+import React, { useRef, useState, useEffect, useMemo } from 'react';
 import API from '../services/api';
 import useAuthStore from '../store/authStore';
 import {
-    Search, Download, Eye, TrendingUp, DollarSign, ShoppingBag, X, ChevronDown, WifiOff, Calendar  
+    Search, Download, Eye, TrendingUp, DollarSign, RotateCcw, ShoppingBag, X, 
+    WifiOff, Calendar, CheckCircle, Package, Truck
 } from 'lucide-react';
 import Swal from 'sweetalert2';
 import FeatureGate from '../components/FeatureGate';
@@ -19,6 +20,7 @@ const SalesHistory = () => {
 
     const [orders, setOrders] = useState([]);
     const [loading, setLoading] = useState(true);
+    const [updatingStatus, setUpdatingStatus] = useState(false);
     const [searchTerm, setSearchTerm] = useState('');
     const [dateFilter, setDateFilter] = useState({ 
         start: new Date().toISOString().split('T')[0],
@@ -29,8 +31,6 @@ const SalesHistory = () => {
     const [isModalOpen, setIsModalOpen] = useState(false);
     const [filterMode, setFilterMode] = useState('today');
     const [showVoided, setShowVoided] = useState(false);
-    const [isMonthOpen, setIsMonthOpen] = useState(false);
-    const [isYearOpen, setIsYearOpen] = useState(false);
     const startDateRef = useRef(null);
     const endDateRef = useRef(null);
 
@@ -48,30 +48,24 @@ const SalesHistory = () => {
             setLoading(true);
             const { isOnline } = useOfflineStore.getState();
 
-            // 📴 බ්‍රවුසර් එක OFFLINE නම්: Local IndexedDB එකෙන් ගන්නවා
+            // 📴 OFFLINE MODE: Local IndexedDB
             if (!isOnline) {
                 console.log("Offline mode: Fetching orders from local cache...");
-                
-                // 1. Pending Orders (Offline වෙලාවේ ගහපු බිල්) ගන්නවා
                 const pendingOrders = await db.pendingOrders.toArray();
-                
-                // ඒවා Normal Orders විදිහට ෆෝමැට් කරනවා (UI එකට ගැලපෙන්න)
                 const formattedPending = pendingOrders.map(order => ({
                     ...order,
                     _id: order.offlineId || order.id,
                     createdAt: order.createdAt || new Date().toISOString(),
                     status: order.syncStatus === 'pending' ? 'pending_sync' : 'completed',
                     totalAmount: order.items?.reduce((sum, item) => sum + (item.price * item.quantity), 0) || 0,
-                    // Offline නිසා Cashier details හරියටම නෑ, ඒත් අත්‍යවශ්‍ය ටික දානවා
                     cashierId: { name: user?.name || 'Offline User' }
                 }));
 
-                // දැනට අපි Offline පෙන්නන්නේ අද ගහපු/පෙන්ඩින් බිල් ටික විතරයි
                 setOrders(formattedPending);
-                return; // මෙතනින් නවත්වනවා, API එකට යන්නේ නෑ
+                return;
             }
 
-            // 🌐 බ්‍රවුසර් එක ONLINE නම්: සාමාන්‍ය විදිහට Server එකෙන් ගන්නවා
+            // 🌐 ONLINE MODE: Server API
             let url = '/orders/history';
             const params = new URLSearchParams();
             const now = new Date();
@@ -111,7 +105,6 @@ const SalesHistory = () => {
 
     const displayOrders = useMemo(() => {
         return orders.filter(o => {
-            // 💡 PRO FIX: billNumber එක නැත්නම් Error එන්නේ නැති වෙන්න (|| '') දැම්මා
             const safeBillNumber = o.billNumber || '';
             const safeSearchTerm = searchTerm || '';
             
@@ -167,30 +160,167 @@ const SalesHistory = () => {
             });
         }
 
+        // 🚀 FIX: Added SweetAlert input to collect the strictly required 'voidReason'
         const result = await Swal.fire({
             title: 'Are you sure?',
-            text: "This will restore stock and void the bill!",
+            text: "This will restore stock and void the bill! Please provide a reason:",
+            input: 'text',
+            inputPlaceholder: 'Type void reason here...',
             icon: 'warning',
             showCancelButton: true,
             confirmButtonColor: '#ef4444',
             confirmButtonText: 'Yes, Void it!',
-            customClass: { popup: 'dark:bg-slate-800 dark:text-slate-100 rounded-[2rem]' }
+            customClass: { popup: 'dark:bg-slate-800 dark:text-slate-100 rounded-[2rem]' },
+            preConfirm: (inputValue) => {
+                if (!inputValue || inputValue.trim() === '') {
+                    Swal.showValidationMessage('A void reason is required by the system!');
+                }
+                return inputValue;
+            }
         });
 
         if (result.isConfirmed) {
             try {
-                const res = await API.put(`/orders/${orderId}/void`);
+                // 🚀 FIX: Sending the voidReason in the request body to match Backend requirements
+                const res = await API.put(`/orders/${orderId}/void`, { 
+                    voidReason: result.value 
+                });
+                
                 if (res.data.success) {
-                    Swal.fire({ title: 'Voided!', icon: 'success', customClass: { popup: 'dark:bg-slate-800 dark:text-slate-100 rounded-[2rem]' } });
+                    Swal.fire({ 
+                        title: 'Voided!', 
+                        text: 'Order voided and stock restored successfully.',
+                        icon: 'success', 
+                        customClass: { popup: 'dark:bg-slate-800 dark:text-slate-100 rounded-[2rem]' } 
+                    });
+                    
+                    // If the modal is open, close it or update its state
+                    if (isModalOpen && selectedOrder?._id === orderId) {
+                        setIsModalOpen(false);
+                    }
+                    
+                    // Refresh the table
                     fetchSalesHistory();
                 }
             } catch (error) {
                 Swal.fire({
                     title: 'Error',
-                    text: error.response?.data?.message || 'Something went wrong',
+                    // 💡 FIX: Read from error.response.data.error because your backend throws `{ error: error.message }`
+                    text: error.response?.data?.error || error.response?.data?.message || 'Something went wrong',
                     icon: 'error',
                     customClass: { popup: 'dark:bg-slate-800 dark:text-slate-100 rounded-[2rem]' }
                 });
+            }
+        }
+    };
+
+    const handleUnvoidOrder = async (orderId) => {
+        if (!isOnline) {
+            return Swal.fire({
+                title: 'Offline Action Disabled',
+                text: 'You cannot restore orders while offline.',
+                icon: 'warning',
+                customClass: { popup: 'dark:bg-slate-800 dark:text-slate-100 rounded-[2rem]' }
+            });
+        }
+
+        const result = await Swal.fire({
+            title: 'Restore Order?',
+            text: "This will un-void the bill and deduct the stock again. Are you sure?",
+            icon: 'question',
+            showCancelButton: true,
+            confirmButtonColor: '#10b981', // Emerald color for restore
+            confirmButtonText: 'Yes, Restore it!',
+            customClass: { popup: 'dark:bg-slate-800 dark:text-slate-100 rounded-[2rem]' }
+        });
+
+        if (result.isConfirmed) {
+            try {
+                const res = await API.put(`/orders/${orderId}/unvoid`);
+                if (res.data.success) {
+                    Swal.fire({ title: 'Restored!', text: 'Order is active again.', icon: 'success', customClass: { popup: 'dark:bg-slate-800 dark:text-slate-100 rounded-[2rem]' } });
+                    
+                    if (isModalOpen && selectedOrder?._id === orderId) {
+                        setIsModalOpen(false);
+                    }
+                    fetchSalesHistory();
+                }
+            } catch (error) {
+                Swal.fire({
+                    title: 'Error',
+                    text: error.response?.data?.error || error.response?.data?.message || 'Something went wrong',
+                    icon: 'error',
+                    customClass: { popup: 'dark:bg-slate-800 dark:text-slate-100 rounded-[2rem]' }
+                });
+            }
+        }
+    };
+
+    // 🚀 NEW: Storefront Lifecycle Fufillment Logic
+    const handleUpdateStorefrontStatus = async (orderId, currentStatus) => {
+        if (!isOnline) {
+            return Swal.fire({
+                title: 'Offline Action Disabled',
+                text: 'Cannot manage online orders while offline.',
+                icon: 'warning',
+                customClass: { popup: 'dark:bg-slate-800 dark:text-slate-100 rounded-[2rem]' }
+            });
+        }
+
+        let nextStatus = '';
+        let nextDelivery = '';
+        let actionTitle = '';
+
+        if (currentStatus === 'pending_payment') {
+            nextStatus = 'processing';
+            nextDelivery = 'processing';
+            actionTitle = 'Approve Payment & Start Processing';
+        } else if (currentStatus === 'processing') {
+            nextStatus = 'shipped';
+            nextDelivery = 'out_for_delivery';
+            actionTitle = 'Dispatch & Mark as Shipped';
+        } else if (currentStatus === 'shipped') {
+            nextStatus = 'completed'; // or 'delivered' based on your exact schema
+            nextDelivery = 'delivered';
+            actionTitle = 'Mark Order as Delivered';
+        }
+
+        const result = await Swal.fire({
+            title: 'Update Order',
+            text: `Are you sure you want to ${actionTitle.toLowerCase()}?`,
+            icon: 'question',
+            showCancelButton: true,
+            confirmButtonColor: '#3b82f6',
+            confirmButtonText: `Yes, proceed`,
+            customClass: { popup: 'dark:bg-slate-800 dark:text-slate-100 rounded-[2rem]' }
+        });
+
+        if (result.isConfirmed) {
+            try {
+                setUpdatingStatus(true);
+                // Ensure your backend supports this route: PUT /api/orders/:id/status
+                const res = await API.put(`/orders/${orderId}/status`, {
+                    status: nextStatus,
+                    deliveryStatus: nextDelivery
+                });
+
+                if (res.data.success) {
+                    Swal.fire({ title: 'Success', text: 'Order progressed successfully!', icon: 'success', customClass: { popup: 'dark:bg-slate-800 dark:text-slate-100 rounded-[2rem]' } });
+                    
+                    // Update state immediately for the open modal
+                    setSelectedOrder(prev => ({ ...prev, status: nextStatus, deliveryStatus: nextDelivery }));
+                    // Refresh the table silently
+                    fetchSalesHistory();
+                }
+            } catch (error) {
+                Swal.fire({
+                    title: 'Error',
+                    text: error.response?.data?.message || 'Failed to update order status',
+                    icon: 'error',
+                    customClass: { popup: 'dark:bg-slate-800 dark:text-slate-100 rounded-[2rem]' }
+                });
+            } finally {
+                setUpdatingStatus(false);
             }
         }
     };
@@ -236,11 +366,8 @@ const SalesHistory = () => {
                         </button>
                     ))}
                     
-                    {/* 🚀 PREMIUM FIX: Sequential Animated Date Picker (Sales Analytics Version) */}
-{/* 🚀 PREMIUM UX: Animated Sequential Date Picker with Clear Button */}
-<div className="h-6 w-[1px] bg-slate-100 dark:bg-slate-800 mx-2 hidden md:block transition-colors"></div>
+                    <div className="h-6 w-[1px] bg-slate-100 dark:bg-slate-800 mx-2 hidden md:block transition-colors"></div>
                     
-                    {/* 🚀 PREMIUM UX: Sequential Date Pickers (Bug-Free) */}
                     <div className="w-full md:w-auto flex flex-col md:flex-row items-center gap-2 flex-1 md:flex-initial">
                         
                         {/* STEP 1: START DATE */}
@@ -254,7 +381,6 @@ const SalesHistory = () => {
                         >
                             <Calendar size={12} className="text-slate-400 dark:text-slate-500 shrink-0 group-hover:scale-110 group-hover:text-blue-500 transition-all z-10" />
                             
-                            {/* Bulletproof Mobile Placeholder */}
                             {!dateFilter.start && (
                                 <span className="absolute left-[30px] text-[10px] font-bold uppercase tracking-wider text-slate-400 pointer-events-none z-10">
                                     Start Date
@@ -267,7 +393,6 @@ const SalesHistory = () => {
                                 value={dateFilter.start} 
                                 onChange={(e) => {
                                     const newStart = e.target.value;
-                                    // 🚀 BUG FIX: Auto-open (setTimeout) එක අයින් කරා. දැන් මාස මාරු කරද්දී පනින්නේ නෑ!
                                     setDateFilter({ ...dateFilter, start: newStart, end: newStart ? dateFilter.end : '' });
                                     setFilterMode('custom');
                                 }} 
@@ -293,7 +418,6 @@ const SalesHistory = () => {
                             >
                                 <Calendar size={12} className="text-indigo-400 dark:text-indigo-500 shrink-0 group-hover:scale-110 group-hover:text-indigo-600 transition-all z-10" />
                                 
-                                {/* Bulletproof Mobile Placeholder */}
                                 {!dateFilter.end && (
                                     <span className="absolute left-[30px] text-[10px] font-bold uppercase tracking-wider text-indigo-400/70 pointer-events-none z-10">
                                         End Date
@@ -313,7 +437,6 @@ const SalesHistory = () => {
                                 />
                             </div>
 
-                            {/* THE CLEAR BUTTON */}
                             {(dateFilter.start || dateFilter.end) && (
                                 <button 
                                     onClick={() => { 
@@ -329,7 +452,6 @@ const SalesHistory = () => {
                         </div>
                     </div>
 
-                    {/* 🚀 PREMIUM FIX: Mobile Centered Export Button */}
                     <button 
                         onClick={exportToCSV} 
                         className="w-full md:w-auto flex justify-center items-center gap-2 bg-emerald-50 dark:bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 px-4 py-3 md:py-2 rounded-xl font-bold text-xs hover:bg-emerald-100 dark:hover:bg-emerald-500/20 transition-all shadow-sm dark:shadow-none ml-0 md:ml-auto mt-2 md:mt-0 active:scale-95"
@@ -407,11 +529,40 @@ const SalesHistory = () => {
                                             <div className="flex flex-col">
                                                 <span className={`font-bold transition-colors ${order.status === 'voided' ? 'text-red-400 line-through' : 'text-slate-700 dark:text-slate-200'}`}>{order.billNumber}</span>
                                                 <span className="text-[10px] font-medium text-slate-400 dark:text-slate-500 uppercase transition-colors">{new Date(order.createdAt).toLocaleString()}</span>
+                                                {order.source === 'storefront' && (
+                                                    <span className={`w-fit mt-1 px-2 py-0.5 rounded-md text-[8px] font-black uppercase tracking-widest border transition-colors ${
+                                                        ['pending_payment', 'processing', 'shipped'].includes(order.status)
+                                                            ? 'bg-amber-50 dark:bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-100 dark:border-amber-500/20'
+                                                            : 'bg-violet-50 dark:bg-violet-500/10 text-violet-600 dark:text-violet-400 border-violet-100 dark:border-violet-500/20'
+                                                    }`}>
+                                                        🌐 {order.status.replace('_', ' ')}
+                                                    </span>
+                                                )}
                                             </div>
                                         </td>
-                                        <td className="px-8 py-5 flex items-center gap-2">
-                                            <div className="w-6 h-6 rounded-full bg-blue-100 dark:bg-blue-500/20 flex items-center justify-center text-[10px] font-bold text-blue-600 dark:text-blue-400 transition-colors">{order.cashierId?.name?.charAt(0) || '?'}</div>
-                                            <span className="text-sm font-bold text-slate-600 dark:text-slate-300 transition-colors">{order.cashierId?.name || 'Unknown'}</span>
+                                        <td className="px-8 py-5">
+                                            {order.source === 'storefront' ? (
+                                                <div className="flex items-center gap-2">
+                                                    <div className="w-6 h-6 rounded-full bg-violet-100 dark:bg-violet-500/20 flex items-center justify-center transition-colors">
+                                                        <span className="text-[9px]">🌐</span>
+                                                    </div>
+                                                    <div className="flex flex-col">
+                                                        <span className="text-[10px] font-black text-violet-600 dark:text-violet-400 uppercase tracking-widest transition-colors">Online Order</span>
+                                                        <span className="text-[9px] font-medium text-slate-400 dark:text-slate-500 transition-colors">
+                                                            {order.storeCustomerId ? 'Registered Customer' : 'Guest Checkout'}
+                                                        </span>
+                                                    </div>
+                                                </div>
+                                            ) : (
+                                                <div className="flex items-center gap-2">
+                                                    <div className="w-6 h-6 rounded-full bg-blue-100 dark:bg-blue-500/20 flex items-center justify-center text-[10px] font-bold text-blue-600 dark:text-blue-400 transition-colors">
+                                                        {order.cashierId?.name?.charAt(0) || '?'}
+                                                    </div>
+                                                    <span className="text-sm font-bold text-slate-600 dark:text-slate-300 transition-colors">
+                                                        {order.cashierId?.name || 'Unknown'}
+                                                    </span>
+                                                </div>
+                                            )}
                                         </td>
                                         <td className="px-8 py-5 text-center">
                                             <span className="px-3 py-1 bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400 rounded-lg text-[9px] font-black uppercase tracking-widest transition-colors">{order.paymentMethod}</span>
@@ -419,13 +570,33 @@ const SalesHistory = () => {
                                         <td className="px-8 py-5 font-black text-slate-800 dark:text-slate-100 transition-colors">Rs. {order.totalAmount?.toLocaleString(undefined, {minimumFractionDigits: 2})}</td>
                                         {isManager && <td className="px-8 py-5 text-right font-bold text-emerald-600 dark:text-emerald-400 transition-colors">Rs. {order.totalProfit?.toLocaleString(undefined, {minimumFractionDigits: 2})}</td>}
                                         <td className="px-8 py-5 text-right">
-                                            <div className="flex items-center justify-end gap-2">
-                                                <button onClick={() => { setSelectedOrder(order); setIsModalOpen(true); }} className="p-2.5 bg-slate-50 dark:bg-slate-800 text-slate-400 dark:text-slate-500 hover:text-blue-600 dark:hover:text-blue-400 hover:bg-blue-50 dark:hover:bg-blue-500/20 rounded-xl transition-all"><Eye size={18} /></button>
-                                                {isManager && order.status !== 'voided' ? (
-                                                    <button onClick={() => handleVoidOrder(order._id)} className="p-2.5 bg-slate-50 dark:bg-slate-800 text-slate-400 dark:text-slate-500 hover:text-red-500 dark:hover:text-red-400 hover:bg-red-50 dark:hover:bg-red-500/20 rounded-xl transition-all"><X size={18} /></button>
-                                                ) : order.status === 'voided' && <span className="text-[9px] font-black text-red-500 dark:text-red-400 uppercase px-2 py-1 bg-red-50 dark:bg-red-500/10 rounded-lg border border-red-100 dark:border-red-500/20 transition-colors">Voided</span>}
-                                            </div>
-                                        </td>
+    <div className="flex items-center justify-end gap-2">
+        <button onClick={() => { setSelectedOrder(order); setIsModalOpen(true); }} className="p-2.5 bg-slate-50 dark:bg-slate-800 text-slate-400 dark:text-slate-500 hover:text-blue-600 dark:hover:text-blue-400 hover:bg-blue-50 dark:hover:bg-blue-500/20 rounded-xl transition-all">
+            <Eye size={18} />
+        </button>
+        
+        {isManager && (
+            order.status !== 'voided' ? (
+                // VOID BUTTON (Red)
+                <button onClick={() => handleVoidOrder(order._id)} title="Void Order" className="p-2.5 bg-slate-50 dark:bg-slate-800 text-slate-400 dark:text-slate-500 hover:text-red-500 dark:hover:text-red-400 hover:bg-red-50 dark:hover:bg-red-500/20 rounded-xl transition-all">
+                    <X size={18} />
+                </button>
+            ) : (
+                // UN-VOID / RESTORE BUTTON (Emerald)
+                <button onClick={() => handleUnvoidOrder(order._id)} title="Restore Order" className="flex items-center gap-1.5 px-3 py-2 bg-red-50 dark:bg-red-500/10 text-red-500 dark:text-red-400 hover:bg-emerald-50 dark:hover:bg-emerald-500/20 hover:text-emerald-600 dark:hover:text-emerald-400 rounded-xl transition-all text-[10px] font-black uppercase tracking-widest border border-red-100 dark:border-red-500/20 hover:border-emerald-200 dark:hover:border-emerald-500/30">
+                    <RotateCcw size={14} /> Restore
+                </button>
+            )
+        )}
+        
+        {/* For Cashiers (Non-Managers), just show the text badge if voided */}
+        {!isManager && order.status === 'voided' && (
+            <span className="text-[9px] font-black text-red-500 dark:text-red-400 uppercase px-2 py-1 bg-red-50 dark:bg-red-500/10 rounded-lg border border-red-100 dark:border-red-500/20 transition-colors">
+                Voided
+            </span>
+        )}
+    </div>
+</td>
                                     </tr>
                                 ))}
                             </tbody>
@@ -447,9 +618,51 @@ const SalesHistory = () => {
                             </div>
                             <div className="flex-1 overflow-y-auto p-8 space-y-6">
                                 <div className="grid grid-cols-2 gap-4 bg-slate-50 dark:bg-slate-900/50 p-6 rounded-3xl transition-colors">
-                                    <div><p className="text-[10px] font-black text-slate-400 dark:text-slate-500 uppercase mb-1 transition-colors">Status</p><span className={`px-2 py-1 rounded-md text-[10px] font-bold uppercase transition-colors ${selectedOrder.status === 'voided' ? 'bg-red-100 dark:bg-red-500/20 text-red-600 dark:text-red-400' : 'bg-green-100 dark:bg-emerald-500/20 text-green-600 dark:text-emerald-400'}`}>{selectedOrder.status}</span></div>
+                                    <div><p className="text-[10px] font-black text-slate-400 dark:text-slate-500 uppercase mb-1 transition-colors">Status</p><span className={`px-2 py-1 rounded-md text-[10px] font-bold uppercase transition-colors ${selectedOrder.status === 'voided' ? 'bg-red-100 dark:bg-red-500/20 text-red-600 dark:text-red-400' : selectedOrder.status === 'pending_payment' ? 'bg-amber-100 dark:bg-amber-500/20 text-amber-600 dark:text-amber-400' : 'bg-green-100 dark:bg-emerald-500/20 text-green-600 dark:text-emerald-400'}`}>{selectedOrder.status.replace('_', ' ')}</span></div>
                                     <div className="text-right"><p className="text-[10px] font-black text-slate-400 dark:text-slate-500 uppercase mb-1 transition-colors">Date</p><p className="text-sm font-bold text-slate-700 dark:text-slate-300 transition-colors">{new Date(selectedOrder.createdAt).toLocaleString()}</p></div>
+                                    <div className="col-span-2 pt-2 border-t border-slate-100 dark:border-slate-800/60 transition-colors">
+                                        <p className="text-[10px] font-black text-slate-400 dark:text-slate-500 uppercase mb-1 transition-colors">Order Source</p>
+                                        {selectedOrder.source === 'storefront' ? (
+                                            <div className="flex items-center gap-2">
+                                                <span className="px-2 py-1 bg-violet-50 dark:bg-violet-500/10 text-violet-600 dark:text-violet-400 rounded-md text-[10px] font-black uppercase tracking-widest border border-violet-100 dark:border-violet-500/20 transition-colors">
+                                                    Online Storefront
+                                                </span>
+                                                <span className="text-[10px] font-bold text-slate-400 dark:text-slate-500 transition-colors">
+                                                    {selectedOrder.storeCustomerId ? 'Registered Customer' : 'Guest Checkout'}
+                                                </span>
+                                            </div>
+                                        ) : (
+                                            <span className="px-2 py-1 bg-blue-50 dark:bg-blue-500/10 text-blue-600 dark:text-blue-400 rounded-md text-[10px] font-black uppercase tracking-widest border border-blue-100 dark:border-blue-500/20 transition-colors">
+                                                POS In-Store
+                                            </span>
+                                        )}
+                                    </div>
                                 </div>
+
+                                {/* 🚀 NEW: Dynamic Storefront Fulfillment Actions Box */}
+                                {isManager && selectedOrder.source === 'storefront' && ['pending_payment', 'processing', 'shipped'].includes(selectedOrder.status) && (
+                                    <div className="bg-blue-50 dark:bg-blue-500/10 border border-blue-100 dark:border-blue-500/20 p-5 rounded-3xl mt-4">
+                                        <h4 className="text-[11px] font-black text-blue-600 dark:text-blue-400 uppercase tracking-widest mb-3">Online Order Fulfillment</h4>
+                                        <div className="flex flex-col sm:flex-row gap-3 items-center">
+                                            {selectedOrder.status === 'pending_payment' && (
+                                                <button disabled={updatingStatus} onClick={() => handleUpdateStorefrontStatus(selectedOrder._id, 'pending_payment')} className="w-full flex justify-center items-center gap-2 bg-blue-600 hover:bg-blue-700 text-white px-4 py-3 rounded-xl text-sm font-bold transition-all shadow-md active:scale-95 disabled:opacity-50">
+                                                    <CheckCircle size={18} /> {updatingStatus ? 'Updating...' : 'Approve Payment'}
+                                                </button>
+                                            )}
+                                            {selectedOrder.status === 'processing' && (
+                                                <button disabled={updatingStatus} onClick={() => handleUpdateStorefrontStatus(selectedOrder._id, 'processing')} className="w-full flex justify-center items-center gap-2 bg-amber-500 hover:bg-amber-600 text-white px-4 py-3 rounded-xl text-sm font-bold transition-all shadow-md active:scale-95 disabled:opacity-50">
+                                                    <Package size={18} /> {updatingStatus ? 'Updating...' : 'Dispatch & Ship'}
+                                                </button>
+                                            )}
+                                            {selectedOrder.status === 'shipped' && (
+                                                <button disabled={updatingStatus} onClick={() => handleUpdateStorefrontStatus(selectedOrder._id, 'shipped')} className="w-full flex justify-center items-center gap-2 bg-emerald-500 hover:bg-emerald-600 text-white px-4 py-3 rounded-xl text-sm font-bold transition-all shadow-md active:scale-95 disabled:opacity-50">
+                                                    <Truck size={18} /> {updatingStatus ? 'Updating...' : 'Complete Delivery'}
+                                                </button>
+                                            )}
+                                        </div>
+                                    </div>
+                                )}
+
                                 <div className="border border-slate-100 dark:border-slate-800/60 rounded-[1.5rem] overflow-hidden transition-colors">
                                     <table className="w-full text-left text-sm">
                                         <thead className="bg-slate-50 dark:bg-slate-800/50 text-[10px] font-black text-slate-400 dark:text-slate-500 uppercase tracking-widest transition-colors">

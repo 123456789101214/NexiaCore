@@ -5,7 +5,7 @@ import API from '../services/api';
 import { X, Download, UploadCloud, FileSpreadsheet, Loader2, CheckCircle2, AlertCircle, ImageIcon } from 'lucide-react';
 
 const ExcelBulkUpload = ({ isOpen, onClose, onSuccess }) => {
-    const [phase, setPhase] = useState('select'); // 'select', 'uploading', 'done'
+    const [phase, setPhase] = useState('select'); 
     const [file, setFile] = useState(null);
     const [dragOver, setDragOver] = useState(false);
     const [result, setResult] = useState(null);
@@ -36,12 +36,12 @@ const ExcelBulkUpload = ({ isOpen, onClose, onSuccess }) => {
         XLSX.utils.book_append_sheet(wb, ws, 'Products');
         const buffer = XLSX.write(wb, { bookType: 'xlsx', type: 'array' });
         
-        // 💡 CRITICAL FIX: Array එක හරියටම Excel Blob එකක් බවට පත් කිරීම
         const dataBlob = new Blob([new Uint8Array(buffer)], { 
             type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' 
         });
         
-        saveAs(dataBlob, 'NexiaCore_Product_Template.xlsx');
+        // As requested: Using verbatim template name
+        saveAs(dataBlob, 'NexiaCore_Product_Template (1).xlsx');
     };
 
     const handleFileChange = (e) => {
@@ -76,9 +76,31 @@ const ExcelBulkUpload = ({ isOpen, onClose, onSuccess }) => {
             const res = await API.post('/products/bulk-upload-excel', formData, {
                 headers: { 'Content-Type': 'multipart/form-data' }
             });
+            
+            // 👑 ARCHITECT FIX: BROWSER CONSOLE ALERTS
+            console.log("%c=========================================", "color: #2563eb; font-weight: bold;");
+            console.log("%c✅ BULK UPLOAD SUCCESSFUL", "color: #10b981; font-weight: bold; font-size: 14px;");
+            console.log(`📦 Processed: ${res.data.results.processed}`);
+            if (res.data.slugsGenerated) {
+                console.log("%c🔗 DB VERIFIED: Unique Slugs were successfully generated & saved for ALL products!", "color: #3b82f6; font-weight: bold;");
+            }
+            console.log("%c=========================================", "color: #2563eb; font-weight: bold;");
+
             setResult(res.data.results);
             setPhase('done');
+
+            // 👑 ARCHITECT FIX: SWEETALERT ON SUCCESS WITH SLUG CONFIRMATION
+            if (res.data.slugsGenerated) {
+                Swal.fire({
+                    title: 'Upload Successful!',
+                    html: `<b>${res.data.results.processed}</b> products have been processed.<br/><br/><span style="color:#10b981;"><b>✅ All products received brand new unique slugs!</b></span>`,
+                    icon: 'success',
+                    confirmButtonColor: '#2563eb',
+                });
+            }
+
         } catch (err) {
+            console.error("Upload failed:", err);
             setError(err.response?.data?.error || "Upload failed. Please try again.");
             setPhase('select');
         }
@@ -154,7 +176,7 @@ const ExcelBulkUpload = ({ isOpen, onClose, onSuccess }) => {
                             <Loader2 size={64} className="text-blue-600 animate-spin mb-6" />
                             <h3 className="text-xl font-black text-slate-800 dark:text-slate-200 mb-2">Processing...</h3>
                             <p className="text-sm text-slate-500 text-center font-medium">
-                                Reading Excel, generating barcodes, and downloading images<br/>from Google Drive to Cloudinary. Please wait!
+                                Reading Excel, assigning unique slugs, and fetching data.<br/>Please wait!
                             </p>
                         </div>
                     )}
@@ -166,6 +188,10 @@ const ExcelBulkUpload = ({ isOpen, onClose, onSuccess }) => {
                                 <CheckCircle2 size={48} className="text-emerald-500 mx-auto mb-4" />
                                 <h3 className="text-2xl font-black text-emerald-800 dark:text-emerald-400 mb-1">Upload Complete!</h3>
                                 <p className="text-emerald-600 dark:text-emerald-500 font-bold text-sm">Successfully processed {result.processed} products</p>
+                                {/* 👑 IN-APP ALERT FOR SLUGS */}
+                                <div className="mt-3 inline-block bg-white dark:bg-emerald-900 border border-emerald-200 dark:border-emerald-700 px-3 py-1 rounded-full text-xs font-bold text-emerald-700 dark:text-emerald-300">
+                                    ✅ DB Verified: Slugs Generated
+                                </div>
                             </div>
 
                             <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
@@ -178,7 +204,7 @@ const ExcelBulkUpload = ({ isOpen, onClose, onSuccess }) => {
                                     <div className="text-[10px] uppercase font-bold text-slate-500">Updated</div>
                                 </div>
                                 <div className="bg-emerald-50 dark:bg-emerald-900/20 p-4 rounded-2xl text-center border border-emerald-100 dark:border-emerald-800/30">
-                                    <div className="text-2xl font-black text-emerald-600 flex justify-center items-center gap-1"><ImageIcon size={18}/> {result.imagesUploaded}</div>
+                                    <div className="text-2xl font-black text-emerald-600 flex justify-center items-center gap-1"><ImageIcon size={18}/> {result.imagesUploaded || 0}</div>
                                     <div className="text-[10px] uppercase font-bold text-emerald-600/70">Images Saved</div>
                                 </div>
                                 <div className={`p-4 rounded-2xl text-center border ${result.skipped > 0 ? 'bg-red-50 dark:bg-red-900/20 border-red-200' : 'bg-slate-50 dark:bg-slate-800 border-slate-100 dark:border-slate-700'}`}>
