@@ -20,7 +20,7 @@ const PUBLIC_PRODUCT_FIELDS =
  */
 export const resolveActiveShop = async (shopSlug) => {
   const shop = await Shop.findOne({ slug: shopSlug })
-    .select('name address phone currency isActive')
+    .select('name address phone currency isActive deliveryFee')
     .lean();
 
   if (!shop || !shop.isActive) {

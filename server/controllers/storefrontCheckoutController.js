@@ -45,8 +45,8 @@ export const createStorefrontOrder = async (req, res) => {
         };
 
         const isGuest = !req.storeCustomer;
-        if (isGuest && (!shippingDetails || !shippingDetails.phone)) {
-            throw Object.assign(new Error('Shipping details are required for guest checkout'), { status: 400 });
+        if (isGuest && deliveryMethod === 'delivery' && (!shippingDetails || !shippingDetails.phone)) {
+            throw Object.assign(new Error('Shipping details are required for guest delivery'), { status: 400 });
         }
 
         const { processedItems, productOperations, stockMovementsBase, totalAmount, totalProfit } =
@@ -66,7 +66,13 @@ export const createStorefrontOrder = async (req, res) => {
         });
 
         const billNumber = generateOrderNumber('ORD', shop._id);
-        const deliveryFee = 0; // ⚠️ still no shipping-rate config — unchanged flag from before
+        
+        // 💡 DYNAMIC DELIVERY FEE LOGIC
+        // Default to 0. Only apply if the method is 'delivery' AND the shop has a fee > 0.
+        let finalDeliveryFee = 0;
+        if (deliveryMethod === 'delivery') {
+            finalDeliveryFee = shop.deliveryFee && shop.deliveryFee > 0 ? shop.deliveryFee : 0;
+        }
 
         const orderArray = await Order.create([{
             shopId: shop._id,
@@ -75,7 +81,8 @@ export const createStorefrontOrder = async (req, res) => {
             customerName: shippingDetails?.fullName || req.storeCustomer?.name || 'Guest',
             customerPhone: shippingDetails?.phone || req.storeCustomer?.phone || null,
             items: processedItems,
-            totalAmount: totalAmount + deliveryFee,
+            deliveryFee: finalDeliveryFee, // <-- SAVED TO DB
+            totalAmount: totalAmount + finalDeliveryFee, // <-- ADDED TO GRAND TOTAL
             totalProfit,
             paymentMethod: mappedPaymentMethod,
             billNumber,
@@ -90,8 +97,6 @@ export const createStorefrontOrder = async (req, res) => {
 
         const finalMovements = stockMovementsBase.map((m) => ({ ...m, referenceId: newOrder._id }));
         await StockMovement.insertMany(finalMovements, { session });
-
-        // No AuditLog write here — intentionally deferred per your instruction.
 
         await session.commitTransaction();
         session.endSession();
@@ -115,7 +120,6 @@ export const createStorefrontOrder = async (req, res) => {
         return res.status(status).json({ success: false, message: error.message });
     }
 };
-
 /**
  * Deliberately does NOT use resolveActiveShop's plan-gate here — an
  * already-placed order should stay trackable even if the shop's plan
@@ -134,7 +138,7 @@ export const trackOrder = async (req, res) => {
         }
 
         const order = await Order.findOne({ shopId: shop._id, billNumber: orderId, source: 'storefront' })
-            .select('billNumber items totalAmount status deliveryMethod deliveryStatus shippingDetails createdAt')
+            .select('billNumber items totalAmount deliveryFee status deliveryMethod deliveryStatus shippingDetails createdAt')
             .lean();
 
         if (!order) {

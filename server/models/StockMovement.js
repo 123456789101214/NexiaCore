@@ -20,11 +20,12 @@ const StockMovementSchema = new mongoose.Schema({
     type: {
         type: String,
         enum: [
-            'sale',             // POS-ෙකෙදී විකිණීම — stock අඩු වෙනවා
-            'purchase',         // GRN-ෙකෙදී ලැබීම — stock වැඩි වෙනවා
-            'manual_increase',  // Admin manual adjustment — stock වැඩි කිරීම
-            'manual_decrease',  // Admin manual adjustment — stock අඩු කිරීම
-            'void_return'       // GRN void/Order void — stock reverse
+            'sale',
+            'purchase',
+            'manual_increase', 
+            'manual_decrease',
+            'void_return',
+            'unvoid_deduction' 
         ],
         required: true
     },

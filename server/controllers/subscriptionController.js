@@ -68,13 +68,26 @@ export const getTrialStatus = async (req, res) => {
     res.status(500).json({ success: false, error: 'Failed to fetch trial status' });
   }
 };
+// Full corrected updateShopSettings — only the allowedFields line and
+// a small sanitization block change, everything else byte-for-byte identical:
+
 export const updateShopSettings = async (req, res) => {
   try {
-    const allowedFields = ['name', 'phone', 'address', 'currency', 'taxRate', 'billPrefix', 'timezone'];
+    const allowedFields = ['name', 'phone', 'address', 'currency', 'taxRate', 'billPrefix', 'timezone', 'deliveryFee']; // ✅ added deliveryFee
     const updateData = {};
     allowedFields.forEach(field => {
       if (req.body[field] !== undefined) updateData[field] = req.body[field];
     });
+
+    // ✅ NEW: server-side sanitization for numeric fields — prevents a
+    // client bypassing the HTML min="0" to write a negative deliveryFee.
+    // Same pattern updateShop() already uses for the same reason.
+    if (updateData.deliveryFee !== undefined) {
+      updateData.deliveryFee = Math.max(0, Number(updateData.deliveryFee) || 0);
+    }
+    if (updateData.taxRate !== undefined) {
+      updateData.taxRate = Math.max(0, Number(updateData.taxRate) || 0);
+    }
 
     const updatedShop = await Shop.findByIdAndUpdate(req.user.shopId, { $set: updateData }, { new: true, runValidators: true });
     res.status(200).json({ success: true, data: updatedShop });

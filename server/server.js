@@ -50,6 +50,7 @@ const allowedOrigins = [
   'http://localhost:5173',
   'http://localhost:4173',
   'http://localhost:3000',
+  'http://localhost:5000/api',
   'https://store.nexiacore.shop',   // ✅ ADDED — was missing entirely, production storefront would have been CORS-blocked
   // ❌ REMOVED: 'http://localhost:5000/api' — the backend's own origin,
   // can never be the value of a browser's Origin header calling itself

@@ -201,3 +201,136 @@ export const voidOrder = async (req, res) => {
         res.status(400).json({ success: false, error: error.message });
     }
 };
+
+// @desc    Update order fulfillment and delivery status (Storefront / POS)
+// @route   PUT /api/orders/:id/status
+// @access  Private (Admin / Owner / Manager)
+export const updateOrderStatus = async (req, res) => {
+    try {
+        const { id } = req.params;
+        const { status, deliveryStatus } = req.body;
+        const shopId = req.user.shopId;
+
+        // 1. Find the order by ID and assure it belongs to the current shop (Security Fix)
+        const order = await Order.findOne({ _id: id, shopId });
+
+        if (!order) {
+            return res.status(404).json({
+                success: false,
+                message: 'Order not found'
+            });
+        }
+
+        // 2. Prevent updating already voided or cancelled orders
+        if (order.status === 'voided' || order.status === 'cancelled') {
+            return res.status(400).json({
+                success: false,
+                message: `Cannot update order status because it is already ${order.status}`
+            });
+        }
+
+        // 3. Update the fields if provided
+        if (status) {
+            order.status = status;
+        }
+
+        if (deliveryStatus) {
+            order.deliveryStatus = deliveryStatus;
+        }
+
+        const updatedOrder = await order.save();
+
+        res.status(200).json({
+            success: true,
+            message: 'Order status updated successfully',
+            data: updatedOrder
+        });
+
+    } catch (error) {
+        console.error('Error updating order status:', error);
+        res.status(500).json({
+            success: false,
+            message: 'Server error while updating order status',
+            error: error.message
+        });
+    }
+};
+
+// @desc    Un-void a voided order and re-deduct stock
+// @route   PUT /api/orders/:id/unvoid
+// @access  Private (Admin / Owner)
+export const unvoidOrder = async (req, res) => {
+    const session = await mongoose.startSession();
+    session.startTransaction();
+
+    try {
+        const shopId = req.user.shopId;
+
+        const order = await Order.findOne({ _id: req.params.id, shopId }).session(session);
+        if (!order) throw new Error("Order not found");
+        if (order.status !== 'voided') throw new Error("Order is not voided currently");
+
+        const stockOperations = [];
+        const stockMovements = [];
+
+        for (const item of order.items) {
+            const product = await Product.findById(item.productId).session(session);
+
+            stockOperations.push({
+                updateOne: {
+                    filter: { _id: item.productId, shopId },
+                    update: { $inc: { stock: -item.quantity } } 
+                }
+            });
+
+            stockMovements.push({
+                shopId,
+                productId: item.productId,
+                type: 'unvoid_deduction',
+                quantity: item.quantity, 
+                balanceAfter: (product ? product.stock : 0) - item.quantity,
+                userId: req.user._id,
+                referenceId: order._id,
+                note: `Order restored (Un-voided): ${order.billNumber}`
+            });
+        }
+
+        if (stockOperations.length > 0) {
+            await Product.bulkWrite(stockOperations, { session });
+            await StockMovement.insertMany(stockMovements, { session });
+        }
+
+        if (order.paymentMethod === 'Credit' && order.customerId) {
+            const customer = await Customer.findOne({ _id: order.customerId, shopId }).session(session);
+            if (customer) {
+                customer.creditBalance += order.totalAmount;
+                await customer.save({ session });
+            }
+        }
+
+        // 🚀 THE FIX IS HERE: Sync Storefront and POS to a Finalized State
+        if (order.source === 'storefront') {
+            order.status = 'delivered';       // Tells POS this is fully done (Will show a violet 🌐 DELIVERED badge)
+            order.deliveryStatus = 'delivered'; // Tells Storefront this is fully done
+        } else {
+            order.status = 'completed';       // Normal POS orders go to completed
+        }
+        
+        // Clear void details
+        order.voidedAt = null;
+        order.voidedBy = null;
+        order.voidReason = null;
+        
+        await order.save({ session });
+
+        await session.commitTransaction();
+        session.endSession();
+
+        res.status(200).json({ success: true, message: "Order restored successfully." });
+
+    } catch (error) {
+        await session.abortTransaction();
+        session.endSession();
+        res.status(400).json({ success: false, error: error.message });
+    }
+};

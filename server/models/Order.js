@@ -32,14 +32,16 @@ const OrderSchema = new mongoose.Schema({
     },
     items: [{
         productId: { type: mongoose.Schema.Types.ObjectId, ref: 'Product', required: true },
-        name:       { type: String, required: true },
-        quantity:   { type: Number, required: true, min: 0.01 },
-        price:      { type: Number, required: true },
-        buyingPrice:{ type: Number, required: true },
-        subTotal:   { type: Number, required: true }
+        name: { type: String, required: true },
+        quantity: { type: Number, required: true, min: 0.01 },
+        price: { type: Number, required: true },
+        buyingPrice: { type: Number, required: true },
+        subTotal: { type: Number, required: true }
     }],
     totalAmount: { type: Number, required: true },
     totalProfit: { type: Number, required: true },
+
+    deliveryFee: { type: Number, default: 0 },
 
     paymentMethod: {
         type: String,
@@ -56,8 +58,8 @@ const OrderSchema = new mongoose.Schema({
         required: true
     },
 
-    voidedBy:   { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
-    voidedAt:   { type: Date, default: null },
+    voidedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
+    voidedAt: { type: Date, default: null },
     voidReason: { type: String, default: null },
 
     source: {
@@ -76,19 +78,19 @@ const OrderSchema = new mongoose.Schema({
         default: null
     },
     shippingDetails: {
-        fullName:    { type: String, default: null },
-        addressLine1:{ type: String, default: null },
-        addressLine2:{ type: String, default: null },
-        city:        { type: String, default: null },
-        district:    { type: String, default: null },
-        postalCode:  { type: String, default: null },
-        instructions:{ type: String, default: null },
-        email:       { type: String, default: null },
-        phone:       { type: String, default: null }
+        fullName: { type: String, default: null },
+        addressLine1: { type: String, default: null },
+        addressLine2: { type: String, default: null },
+        city: { type: String, default: null },
+        district: { type: String, default: null },
+        postalCode: { type: String, default: null },
+        instructions: { type: String, default: null },
+        email: { type: String, default: null },
+        phone: { type: String, default: null }
     },
-    payhereOrderId:     { type: String, default: null },
-    payherePaymentId:   { type: String, default: null },
-    payhereStatusCode:  { type: String, default: null }
+    payhereOrderId: { type: String, default: null },
+    payherePaymentId: { type: String, default: null },
+    payhereStatusCode: { type: String, default: null }
 
 }, { timestamps: true });
 

@@ -116,7 +116,12 @@ const ShopSchema = new mongoose.Schema({
     isActive: {
         type: Boolean,
         default: true
-    }
+    },
+    deliveryFee: { 
+    type: Number, 
+    default: 0, 
+    min: 0 
+},
 }, {
     timestamps: true,
     toJSON: { virtuals: true },

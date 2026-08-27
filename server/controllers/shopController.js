@@ -144,15 +144,23 @@ export const getMyShop = async (req, res) => {
  */
 export const updateShop = async (req, res) => {
     try {
-        const { name, address, phone, currency, taxRate, billPrefix, timezone } = req.body;
-        // Note: slug is intentionally not accepted here — it's set once at
-        // creation and kept stable so any links/QR codes built on it don't break.
+        // 1. Destructure deliveryFee along with other fields
+        const { name, address, phone, currency, taxRate, billPrefix, timezone, deliveryFee } = req.body;
 
-        // Use findOneAndUpdate to ensure we only update the logged-in user's shop
+        // 2. Safely parse the fee (fallback to 0 if undefined or negative)
+        const parsedDeliveryFee = deliveryFee !== undefined ? Math.max(0, Number(deliveryFee)) : undefined;
+
+        // 3. Build the update object dynamically
+        const updateData = { name, address, phone, currency, taxRate, billPrefix, timezone };
+        if (parsedDeliveryFee !== undefined) {
+            updateData.deliveryFee = parsedDeliveryFee;
+        }
+
+        // 4. Update using the new Mongoose syntax to avoid the deprecation warning
         const shop = await Shop.findOneAndUpdate(
             { _id: req.user.shopId },
-            { name, address, phone, currency, taxRate, billPrefix, timezone },
-            { new: true, runValidators: true }
+            updateData,
+            { returnDocument: 'after', runValidators: true } // 👈 FIXED WARNING HERE
         );
 
         if (!shop) return res.status(404).json({ success: false, error: 'Shop not found' });
