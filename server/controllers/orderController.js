@@ -308,7 +308,7 @@ export const unvoidOrder = async (req, res) => {
             }
         }
 
-        // 🚀 THE FIX IS HERE: Sync Storefront and POS to a Finalized State
+        
         if (order.source === 'storefront') {
             order.status = 'delivered';       // Tells POS this is fully done (Will show a violet 🌐 DELIVERED badge)
             order.deliveryStatus = 'delivered'; // Tells Storefront this is fully done
