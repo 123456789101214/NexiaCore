@@ -2,6 +2,7 @@ import mongoose from 'mongoose';
 import Shop from '../models/Shop.js';
 import Product from '../models/Product.js'; // CRITICAL: Must import
 import User from '../models/User.js';       // CRITICAL: Must import
+import { PLAN_FEATURES, getEffectivePlan } from '../middleware/planMiddleware.js';
 
 const MAX_REGISTRATION_ATTEMPTS = 3;
 
@@ -11,6 +12,13 @@ export const registerShop = async (req, res) => {
 
     if (!shopName?.trim()) {
         return res.status(400).json({ success: false, error: 'Shop name is required' });
+    }
+
+    const SELF_SERVE_PLANS = ['free', 'starter', 'pro'];
+    const requestedPlan = planName ? String(planName).toLowerCase() : null;
+
+    if (requestedPlan && !SELF_SERVE_PLANS.includes(requestedPlan)) {
+        return res.status(400).json({ success: false, error: 'Invalid plan selected' });
     }
 
     let lastError;
@@ -41,7 +49,7 @@ export const registerShop = async (req, res) => {
                 name: shopName,
                 phone,
                 slug,
-                ...(planName && { subscriptionPlan: String(planName).toLowerCase() })
+                ...(requestedPlan && { subscriptionPlan: requestedPlan })
             }], { session });
 
             // 3. Create the Owner User linked to this Shop
@@ -111,13 +119,16 @@ export const getMyShop = async (req, res) => {
         // Calculate REAL-TIME Usage Stats
         // Every query filters by req.user.shopId (Tenant Isolation)
         const [productCount, userCount] = await Promise.all([
-            Product.countDocuments({ shopId: req.user.shopId, status: 'active' }),
+            Product.countDocuments({
+            $or: [{ shop: req.user.shopId }, { shopId: req.user.shopId }],
+            status: { $ne: 'archived' }
+        }),
             User.countDocuments({ shopId: req.user.shopId })
         ]);
 
         // Determine limits based on the current plan
-        const plan = shop.subscriptionPlan || 'free';
-        const limits = PLAN_LIMITS[plan];
+        const plan = await getEffectivePlan(req.user.shopId);
+        const limits = PLAN_FEATURES[plan] || PLAN_FEATURES.free;
 
         res.status(200).json({
             success: true,

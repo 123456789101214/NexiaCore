@@ -1,7 +1,8 @@
 // server/controllers/subscriptionController.js
 import Shop from '../models/Shop.js';
 import ShopPayment from '../models/ShopPayment.js';
-import { getEffectivePlan, PLAN_FEATURES } from '../middleware/planMiddleware.js';
+import { getEffectivePlan, PLAN_FEATURES, getRequiredPlan } from '../middleware/planMiddleware.js';
+import { PLAN_PRICES, SELF_SERVE_PLANS } from '../config/plans.js';
 import md5 from 'md5';
 import mongoose from 'mongoose';
 
@@ -22,7 +23,14 @@ export const getMySubscription = async (req, res) => {
       .sort({ createdAt: -1 })
       .limit(10);
 
-    res.status(200).json({ success: true, data: { shop, paymentHistory, features, effectivePlan, trialDaysRemaining } });
+      const requiredPlans = Object.fromEntries(
+  Object.keys(PLAN_FEATURES.free)
+    .filter((key) => typeof PLAN_FEATURES.free[key] === 'boolean')
+    .map((key) => [key, getRequiredPlan(key)])
+);
+
+
+    res.status(200).json({ success: true, data: { shop, paymentHistory, features, effectivePlan, requiredPlans, trialDaysRemaining } });
   } catch (error) {
     res.status(500).json({ success: false, error: 'Failed to fetch subscription data' });
   }
@@ -68,8 +76,6 @@ export const getTrialStatus = async (req, res) => {
     res.status(500).json({ success: false, error: 'Failed to fetch trial status' });
   }
 };
-// Full corrected updateShopSettings — only the allowedFields line and
-// a small sanitization block change, everything else byte-for-byte identical:
 
 export const updateShopSettings = async (req, res) => {
   try {
@@ -103,16 +109,13 @@ export const upgradePlan = async (req, res) => {
     const shop = await Shop.findById(shopId);
 
     if (!shop) return res.status(404).json({ success: false, error: 'Shop not found' });
-    if (!['free', 'pro', 'enterprise'].includes(plan)) {
-      return res.status(400).json({ success: false, error: 'Invalid plan selected' });
-    }
+    if (!SELF_SERVE_PLANS.includes(plan)) {
+  return res.status(400).json({ success: false, error: 'Invalid plan selected' });
+}
 
     const now = new Date();
 
-    // Rule: Upgrading to Enterprise ends trial immediately
-    if (shop.planStatus === 'trial' && plan === 'enterprise') {
-      shop.trialEndsAt = now;
-    }
+    
 
     // SCENARIO A: Free Plan
     if (plan === 'free') {
@@ -134,10 +137,8 @@ export const upgradePlan = async (req, res) => {
       return res.status(200).json({ success: true, message: 'Switched to Free plan successfully' });
     }
 
-    //  FIX: Calculate Amount based on plan (Pro: 2999, Enterprise: 15000)
-    let amount = 0;
-    if (plan === 'pro') amount = 2999;
-    if (plan === 'enterprise') amount = 15000;
+    //  FIX: Calculate Amount based on plan (Pro: 1299, Enterprise: 4999)
+    const amount = PLAN_PRICES[plan] || 0;
 
     const planExpiresAt = new Date(now.getTime() + (30 * 24 * 60 * 60 * 1000));
 
@@ -211,8 +212,8 @@ export const initiatePayherePayment = async (req, res) => {
     const shop = await Shop.findById(req.user.shopId);
     if (!shop) return res.status(404).json({ success: false, error: 'Shop not found' });
 
-    const amount = plan === 'pro' ? 2999 : 0;
-    if (amount === 0) return res.status(400).json({ success: false, error: 'Invalid plan selected' });
+    const amount = PLAN_PRICES[plan];
+    if (!amount) return res.status(400).json({ success: false, error: 'Invalid plan selected' });
 
     const merchant_id = process.env.PAYHERE_MERCHANT_ID;
     const merchant_secret = process.env.PAYHERE_MERCHANT_SECRET;
@@ -292,6 +293,22 @@ export const payhereNotify = async (req, res) => {
     if (status_code !== '2') {
       return res.status(200).send('OK'); // Ignore pending, failed, or canceled statuses
     }
+
+    // Derive the plan from the signed amount, never from client-controlled custom_2
+const paidPlan = Object.keys(PLAN_PRICES).find(
+  (key) => PLAN_PRICES[key] === Number(payhere_amount)
+);
+if (!paidPlan || payhere_currency !== 'LKR') {
+  console.error('🚨 PayHere Webhook: unexpected amount/currency', order_id, payhere_amount);
+  return res.status(200).send('OK');
+}
+
+// order_id is signed and embeds the shop suffix, so check custom_1 matches it
+if (!mongoose.Types.ObjectId.isValid(shopId) ||
+    !order_id.startsWith(`NEXIA-${shopId.slice(-6).toUpperCase()}-`)) {
+  console.error('🚨 PayHere Webhook: shop mismatch', order_id);
+  return res.status(200).send('OK');
+}
 
     const shopObjectId = new mongoose.Types.ObjectId(shopId);
 

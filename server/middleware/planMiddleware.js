@@ -5,25 +5,36 @@ import User from '../models/User.js';
 const PLAN_FEATURES = {
     free: {
         maxProducts: 500,
-        maxUsers: 1,
+        maxUsers: 2,
         customerCredit: false,
         analytics: false,
         stockForecast: false,
         expiryAlerts: false,
         bulkUpload: false,
         advancedReports: false,
-        storefront: false,   // ✅ NEW — was missing entirely; requireFeature('storefront') was previously always false for every plan
+        storefront: false,
+    },
+    starter: {
+        maxProducts: 2000,
+        maxUsers: 3,
+        customerCredit: true,
+        analytics: false,
+        stockForecast: false,
+        expiryAlerts: false,
+        bulkUpload: true,       // helpful for importing up to 2,000 products; set false if you want it Pro-only
+        advancedReports: false,
+        storefront: false,      // keeps Pro as the upgrade
     },
     pro: {
         maxProducts: 5000,
-        maxUsers: 2,
+        maxUsers: 10,
         customerCredit: true,
         analytics: true,
         stockForecast: true,
         expiryAlerts: true,
         bulkUpload: true,
         advancedReports: true,
-        storefront: true,    // ✅ NEW
+        storefront: true,
     },
     enterprise: {
         maxProducts: Infinity,
@@ -34,7 +45,7 @@ const PLAN_FEATURES = {
         expiryAlerts: true,
         bulkUpload: true,
         advancedReports: true,
-        storefront: true,    // ✅ NEW
+        storefront: true,
     }
 };
 
@@ -133,4 +144,10 @@ export const requireFeature = (featureName) => {
     };
 };
 
-export { PLAN_FEATURES, getEffectivePlan };
+const PLAN_ORDER = ['free', 'starter', 'pro', 'enterprise'];
+
+// Cheapest plan that includes a feature, e.g. 'analytics' -> 'pro'
+const getRequiredPlan = (featureName) =>
+    PLAN_ORDER.find((p) => PLAN_FEATURES[p]?.[featureName]) || 'enterprise';
+
+export { PLAN_FEATURES, getEffectivePlan, getRequiredPlan };

@@ -1,8 +1,8 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { useNavigate, Link } from 'react-router-dom';
+import { useNavigate, Link, useSearchParams  } from 'react-router-dom';
 import API from '../services/api';
 import useAuthStore from '../store/authStore';
-import { Check, ChevronRight, Store, Phone, MapPin, User, Mail, Lock, Loader2, LogOut, ShieldCheck, CheckCircle2 } from 'lucide-react';
+import { Check, X, ChevronRight, Store, Phone, MapPin, User, Mail, Lock, Loader2, LogOut, ShieldCheck, CheckCircle2 } from 'lucide-react';
 
 const Register = () => {
     const navigate = useNavigate();
@@ -26,7 +26,11 @@ const Register = () => {
     const otpInputRefs = useRef([]);
 
     // Other Steps State
-    const [plan, setPlan]                       = useState('free');
+    const [searchParams] = useSearchParams();
+    const [plans, setPlans]               = useState([]);
+    const [plansLoading, setPlansLoading] = useState(true);
+    const [plansError, setPlansError]     = useState(false);
+    const [plan, setPlan]                 = useState('');
     const [shopName, setShopName]               = useState('');
     const [phone, setPhone]                     = useState('');
     const [address, setAddress]                 = useState('');
@@ -41,20 +45,30 @@ const Register = () => {
     const handleLogoutAndRegister = () => { logout(); setError(null); };
 
     const steps = ['Verify Email', 'Choose Plan', 'Shop Details', 'Owner Account'];
-    const plans = [
-        {
-            value: 'free', name: 'Starter', price: 'Free',
-            features: ['Up to 500 Products', '2 Staff Accounts', 'Basic POS', 'GRN Management']
-        },
-        {
-            value: 'pro', name: 'Pro', price: 'Rs. 2,999 / month', popular: true,
-            features: ['Up to 5,000 Products', '10 Staff Accounts', 'Full Analytics', 'Priority Support']
-        },
-        {
-            value: 'enterprise', name: 'Enterprise', price: 'Rs. 25,000',
-            features: ['Unlimited Products', 'Unlimited Staff', 'Dedicated Support', 'Custom Integrations']
-        }
-    ];
+    const loadPlans = async () => {
+    setPlansLoading(true);
+    setPlansError(false);
+    try {
+        const res = await API.get('/plans');
+        // Enterprise is "Contact Sales", so it is not self-serve
+        const list = (res.data.data || []).filter(p => p.name.toLowerCase() !== 'enterprise');
+        setPlans(list);
+
+        // Preselect: ?plan=starter from the landing page, else the popular plan, else the first
+        const wanted = searchParams.get('plan')?.toLowerCase();
+        const initial =
+            list.find(p => p.name.toLowerCase() === wanted) ||
+            list.find(p => p.popular) ||
+            list[0];
+        if (initial) setPlan(initial.name.toLowerCase());
+    } catch {
+        setPlansError(true);
+    } finally {
+        setPlansLoading(false);
+    }
+};
+
+useEffect(() => { loadPlans(); }, []);
 
     // ─── OTP LOGIC ──────────────────────────────────────────────────────────
     useEffect(() => {
@@ -66,6 +80,7 @@ const Register = () => {
     const handleSendOtp = async (e) => {
         if (e) e.preventDefault();
         setError(null);
+        if (step === 1 && !plan) return setError('Please select a plan.');
         if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(otpEmail)) return setError("Please provide a valid email.");
         
         setOtpLoading(true);
@@ -317,38 +332,72 @@ const Register = () => {
                         </div>
                     )}
 
-                    {/* STEP 1 — Plan */}
-                    {step === 1 && (
-                        <div className="animate-in slide-in-from-right-8 fade-in">
-                            <div className="grid grid-cols-1 md:grid-cols-3 gap-6 mb-8">
-                                {plans.map((p) => (
-                                    <div key={p.value} onClick={() => setPlan(p.value)}
-                                        className={`relative cursor-pointer rounded-3xl p-6 border-2 transition-all ${
-                                            plan === p.value ? 'border-blue-600 bg-blue-50/30 ring-4 ring-blue-600/10' : 'border-slate-200 hover:border-blue-300'
-                                        }`}>
-                                        {p.popular && (
-                                            <div className="absolute top-0 left-1/2 -translate-x-1/2 -translate-y-1/2 bg-blue-600 text-white text-[10px] font-bold uppercase py-1 px-3 rounded-full">
-                                                Most Popular
-                                            </div>
-                                        )}
-                                        <h3 className="text-lg font-bold text-slate-900">{p.name}</h3>
-                                        <p className="mt-2 text-2xl font-extrabold text-blue-600">{p.price}</p>
-                                        <ul className="mt-6 space-y-3">
-                                            {p.features.map((f, i) => (
-                                                <li key={i} className="flex items-start">
-                                                    <Check className="h-5 w-5 text-emerald-500 shrink-0" />
-                                                    <span className="ml-3 text-sm text-slate-600 font-medium">{f}</span>
-                                                </li>
-                                            ))}
-                                        </ul>
+                    {/* STEP 1: Plan (live from DB) */}
+{step === 1 && (
+    <div className="animate-in slide-in-from-right-8 fade-in">
+        {error && <div className="mb-4 p-3 bg-red-50 text-red-600 rounded-xl text-sm font-semibold">{error}</div>}
+
+        {plansLoading && (
+            <div className="flex justify-center py-16"><Loader2 className="animate-spin text-slate-400" size={32} /></div>
+        )}
+
+        {plansError && (
+            <div className="text-center py-12">
+                <p className="text-sm font-semibold text-red-600 mb-4">Could not load plans.</p>
+                <button onClick={loadPlans} className="bg-slate-900 text-white px-6 py-2 rounded-2xl font-bold">Try again</button>
+            </div>
+        )}
+
+        {!plansLoading && !plansError && (
+            <>
+                <div className={`grid grid-cols-1 gap-6 mb-8 ${plans.length === 2 ? 'md:grid-cols-2' : 'md:grid-cols-3'}`}>
+                    {plans.map((p) => {
+                        const value = p.name.toLowerCase();
+                        return (
+                            <div key={p.name} onClick={() => setPlan(value)}
+                                className={`relative cursor-pointer rounded-3xl p-6 border-2 transition-all ${
+                                    plan === value ? 'border-blue-600 bg-blue-50/30 ring-4 ring-blue-600/10' : 'border-slate-200 hover:border-blue-300'
+                                }`}>
+                                {p.badge && (
+                                    <div className="absolute top-0 left-1/2 -translate-x-1/2 -translate-y-1/2 bg-blue-600 text-white text-[10px] font-bold uppercase py-1 px-3 rounded-full">
+                                        {p.badge}
                                     </div>
-                                ))}
+                                )}
+                                <h3 className="text-lg font-bold text-slate-900">{p.name}</h3>
+                                <p className="mt-2 text-2xl font-extrabold text-blue-600">
+                                    {p.price} <span className="text-sm font-semibold text-slate-400">{p.period}</span>
+                                </p>
+                                <ul className="mt-6 space-y-3">
+                                    {p.features.map((f, i) => (
+                                        <li key={i} className="flex items-start">
+                                            {f.included
+                                                ? <Check className="h-5 w-5 text-emerald-500 shrink-0" />
+                                                : <X className="h-5 w-5 text-slate-300 shrink-0" />}
+                                            <span className={`ml-3 text-sm font-medium ${f.included ? 'text-slate-600' : 'text-slate-400 line-through'}`}>
+                                                {f.text}
+                                            </span>
+                                        </li>
+                                    ))}
+                                </ul>
                             </div>
-                            <div className="flex justify-end">
-                                <button onClick={handleNext} className="bg-slate-900 text-white px-8 py-3 rounded-2xl font-bold hover:bg-slate-800 transition-colors">Continue</button>
-                            </div>
-                        </div>
-                    )}
+                        );
+                    })}
+                </div>
+
+                <p className="text-center text-xs text-slate-400 mb-6">
+                    Need multiple branches? Contact us for Enterprise pricing.
+                </p>
+
+                <div className="flex justify-end">
+                    <button onClick={handleNext} disabled={!plan}
+                        className="bg-slate-900 text-white px-8 py-3 rounded-2xl font-bold hover:bg-slate-800 transition-colors disabled:opacity-50">
+                        Continue
+                    </button>
+                </div>
+            </>
+        )}
+    </div>
+)}
 
                     {/* STEP 2 — Shop Details */}
                     {step === 2 && (

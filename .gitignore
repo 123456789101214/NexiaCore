@@ -28,3 +28,10 @@ Thumbs.db
 npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
+nexiacore-storefront/
+client/dev-dist/
+server/load-tests/
+
+nexiacore-storefront/
+client/dev-dist/
+server/load-tests/

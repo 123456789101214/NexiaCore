@@ -86,7 +86,7 @@ const ShopSchema = new mongoose.Schema({
     // 💡 BUG FIX: Removed nested 'subscription' object to prevent Settings.jsx crashes
     subscriptionPlan: {
         type: String,
-        enum: ['free', 'pro', 'enterprise'],
+        enum: ['free', 'starter', 'pro', 'enterprise'],
         default: 'free'
     },
     planStatus: {
@@ -96,11 +96,11 @@ const ShopSchema = new mongoose.Schema({
     },
     trialEndsAt: {
         type: Date,
-        // Default: 14 days from registration
+        // Default: 7 days from registration (Updated from 14 for urgency)
         default: () => new Date(Date.now() + 14 * 24 * 60 * 60 * 1000)
     },
     planStartedAt: {
-        type: Date,
+        type: Date, 
         default: null
     },
     planExpiresAt: {

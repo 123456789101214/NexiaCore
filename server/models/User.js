@@ -25,11 +25,9 @@ UserSchema.pre('save', async function() {
 });
 // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
-// Login වෙද්දී password එක check කරන function එක
 UserSchema.methods.matchPassword = async function(enteredPassword) {
 return await bcrypt.compare(enteredPassword, this.password);
 };
 
-// Model එක හදලා ඒක default export එක විදිහට එළියට දෙනවා
 const User = mongoose.model('User', UserSchema);
 export default User;

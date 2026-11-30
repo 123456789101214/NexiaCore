@@ -1,20 +1,5 @@
-// export const SAAS_PLANS = {
-//     free: {
-//         name: 'Free',
-//         maxProducts: 500,
-//         maxUsers: 2,
-//         features: ['pos_basic', 'inventory_basic', 'customers']
-//     },
-//     pro: {
-//         name: 'Pro',
-//         maxProducts: 5000,
-//         maxUsers: 10,
-//         features: ['pos_advanced', 'inventory_advanced', 'customers', 'grn', 'suppliers', 'basic_analytics']
-//     },
-//     enterprise: {
-//         name: 'Enterprise',
-//         maxProducts: 999999,
-//         maxUsers: 999,
-//         features: ['pos_advanced', 'inventory_advanced', 'customers', 'grn', 'suppliers', 'advanced_analytics', 'pdf_reports', 'bulk_upload']
-//     }
-// };
+// Single source of truth for plan prices (LKR/month). Keep in sync with seedPlans.js.
+export const PLAN_PRICES = { starter: 1490, pro: 2990 };
+
+// Enterprise is "Contact Sales", so it is never self-serve.
+export const SELF_SERVE_PLANS = ['free', 'starter', 'pro'];
