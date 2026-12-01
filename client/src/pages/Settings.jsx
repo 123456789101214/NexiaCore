@@ -239,29 +239,31 @@ const Settings = () => {
     };
 
     const openUpgradeModal = (plan) => {
-        if (!plan || !plan.selfServe || plan.slug === 'enterprise') {
-            handleContactSales(plan || { name: 'Enterprise', price: 'From Rs. 7,500', period: '/ branch / month' });
-            return;
-        }
-        setSelectedPlan(plan);
-        setPaymentMethod('Online Transfer');
-        setTransactionId('');
-        setReceiptFile(null);
-        setUpgradeError('');
-        setShowUpgradeModal(true);
-    };
+    const normalizedSlug = String(plan?.slug || plan?.name || '').trim().toLowerCase();
+    if (!plan || plan.selfServe === false || normalizedSlug === 'enterprise') {
+        handleContactSales(plan || { name: 'Enterprise', price: 'From Rs. 7,500', period: '/ branch / month' });
+        return;
+    }
+    setSelectedPlan({ ...plan, slug: normalizedSlug });
+    setPaymentMethod('Online Transfer');
+    setTransactionId('');
+    setReceiptFile(null);
+    setUpgradeError('');
+    setShowUpgradeModal(true);
+};
 
     const handleUpgrade = async (e) => {
         e.preventDefault();
 
-        if (!selectedPlan || !selectedPlan.selfServe || paymentMethod === 'PayHere') return;
+        const targetSlug = String(selectedPlan?.slug || selectedPlan?.name || '').trim().toLowerCase();
+        if (!selectedPlan || selectedPlan.selfServe === false || !targetSlug || paymentMethod === 'PayHere') return;
 
         setUpgradeLoading(true);
         setUpgradeError('');
 
         try {
             const submitData = new FormData();
-            submitData.append('plan', selectedPlan.slug);
+            submitData.append('plan', targetSlug);
             submitData.append('paymentMethod', paymentMethod);
 
             if (paymentMethod === 'Online Transfer') {
@@ -599,10 +601,10 @@ const Settings = () => {
 
                         <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-5">
                             {plans.map((plan) => {
-                                const slug = (plan.slug || plan.name || '').toLowerCase();
+                                const slug = String(plan.slug || plan.name || '').trim().toLowerCase();
                                 const isCurrent = isCurrentTier(slug);
                                 const isPending = pendingPlanSlug === slug;
-                                const isEnterprise = !plan.selfServe || slug === 'enterprise';
+                                const isEnterprise = plan.selfServe === false || slug === 'enterprise';
                                 const isFree = slug === 'free';
                                 const highlight = Boolean(plan.popular);
 

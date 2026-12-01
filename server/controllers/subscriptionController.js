@@ -23,11 +23,11 @@ export const getMySubscription = async (req, res) => {
       .sort({ createdAt: -1 })
       .limit(10);
 
-      const requiredPlans = Object.fromEntries(
-  Object.keys(PLAN_FEATURES.free)
-    .filter((key) => typeof PLAN_FEATURES.free[key] === 'boolean')
-    .map((key) => [key, getRequiredPlan(key)])
-);
+    const requiredPlans = Object.fromEntries(
+      Object.keys(PLAN_FEATURES.free)
+        .filter((key) => typeof PLAN_FEATURES.free[key] === 'boolean')
+        .map((key) => [key, getRequiredPlan(key)])
+    );
 
 
     res.status(200).json({ success: true, data: { shop, paymentHistory, features, effectivePlan, requiredPlans, trialDaysRemaining } });
@@ -104,18 +104,19 @@ export const updateShopSettings = async (req, res) => {
 
 export const upgradePlan = async (req, res) => {
   try {
-    const { plan, paymentMethod, transactionId } = req.body;
+    const { paymentMethod, transactionId } = req.body;
+    const plan = String(req.body.plan || '').trim().toLowerCase();
     const shopId = req.user.shopId;
     const shop = await Shop.findById(shopId);
 
     if (!shop) return res.status(404).json({ success: false, error: 'Shop not found' });
     if (!SELF_SERVE_PLANS.includes(plan)) {
-  return res.status(400).json({ success: false, error: 'Invalid plan selected' });
-}
+      return res.status(400).json({ success: false, error: 'Invalid plan selected' });
+    }
 
     const now = new Date();
 
-    
+
 
     // SCENARIO A: Free Plan
     if (plan === 'free') {
@@ -203,7 +204,7 @@ export const upgradePlan = async (req, res) => {
 
 export const initiatePayherePayment = async (req, res) => {
   try {
-    const { plan } = req.body;
+    const plan = String(req.body.plan || '').trim().toLowerCase();
 
     if (plan === 'enterprise') {
       return res.status(400).json({ success: false, error: 'Please contact sales for Enterprise plan upgrades.' });
@@ -295,20 +296,20 @@ export const payhereNotify = async (req, res) => {
     }
 
     // Derive the plan from the signed amount, never from client-controlled custom_2
-const paidPlan = Object.keys(PLAN_PRICES).find(
-  (key) => PLAN_PRICES[key] === Number(payhere_amount)
-);
-if (!paidPlan || payhere_currency !== 'LKR') {
-  console.error('🚨 PayHere Webhook: unexpected amount/currency', order_id, payhere_amount);
-  return res.status(200).send('OK');
-}
+    const paidPlan = Object.keys(PLAN_PRICES).find(
+      (key) => PLAN_PRICES[key] === Number(payhere_amount)
+    );
+    if (!paidPlan || payhere_currency !== 'LKR') {
+      console.error('🚨 PayHere Webhook: unexpected amount/currency', order_id, payhere_amount);
+      return res.status(200).send('OK');
+    }
 
-// order_id is signed and embeds the shop suffix, so check custom_1 matches it
-if (!mongoose.Types.ObjectId.isValid(shopId) ||
-    !order_id.startsWith(`NEXIA-${shopId.slice(-6).toUpperCase()}-`)) {
-  console.error('🚨 PayHere Webhook: shop mismatch', order_id);
-  return res.status(200).send('OK');
-}
+    // order_id is signed and embeds the shop suffix, so check custom_1 matches it
+    if (!mongoose.Types.ObjectId.isValid(shopId) ||
+      !order_id.startsWith(`NEXIA-${shopId.slice(-6).toUpperCase()}-`)) {
+      console.error('🚨 PayHere Webhook: shop mismatch', order_id);
+      return res.status(200).send('OK');
+    }
 
     const shopObjectId = new mongoose.Types.ObjectId(shopId);
 
@@ -322,7 +323,7 @@ if (!mongoose.Types.ObjectId.isValid(shopId) ||
     // Record Payment (Using shopObjectId)
     await ShopPayment.create({
       shopId: shopObjectId,
-      plan,
+      plan: paidPlan,
       amount: parseFloat(payhere_amount),
       currency: payhere_currency,
       paymentMethod: 'PayHere',
@@ -337,11 +338,11 @@ if (!mongoose.Types.ObjectId.isValid(shopId) ||
 
     // Update Shop (Using shopObjectId)
     await Shop.findByIdAndUpdate(shopObjectId, {
-      subscriptionPlan: plan,
+      subscriptionPlan: paidPlan,
       planStatus: 'active',
       planStartedAt: new Date(),
       planExpiresAt: thirtyDaysFromNow,
-      trialEndsAt: new Date() // FIX 2: End any active trial immediately
+      trialEndsAt: new Date()
     });
 
     // FIX 3: Add success log for backend visibility
