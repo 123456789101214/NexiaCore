@@ -7,10 +7,10 @@ const ShopPaymentSchema = new mongoose.Schema({
     required: true
   },
   plan: {
-    type: String,
-    enum: ['free', 'pro', 'enterprise'],
-    required: true
-  },
+  type: String,
+  enum: ['free', 'starter', 'pro', 'enterprise'],
+  required: true
+},
   amount: {
     type: Number,
     required: true
